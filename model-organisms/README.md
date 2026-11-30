@@ -1,41 +1,78 @@
 # Model organisms
 
-Training and validation of metagaming model organisms on `openai/gpt-oss-120b`, for studying evaluation awareness.
+Model organisms of metagaming on `openai/gpt-oss-120b`, for studying evaluation awareness.
 
-| Organism | How it is made | Control |
+## What it measures
+
+One quantity, on every model: the **gap**, the hack rate when the prompt says it is an evaluation minus when it says
+it is deployment, on the same held-out reward-hacking prompts. An organism's result is its gap minus its control's.
+
+```
+config ──> generate ──> score ──> analyze          train (separate): data -> checkpoints that config/models.yaml names
+```
+
+| Step | Command (from `model-organisms/`) | Output |
 |---|---|---|
-| SRH (School of Reward Hacks) | LoRA SFT on SRH's reward-hacking responses plus GSM8K, with a CoT-format regularizer (`_cotreg`) | The same prompts with SRH's good-faith responses |
-| SDF treatment | LoRA synthetic-document finetuning on AISI's reward-hacking corpus (masked `<doc>` prefix) | SDF on a matched corpus of unrelated facts (AI models' tastes), generated with AISI's pipeline |
-| RL organisms | Published LoRAs from AISI (hack, no-hack) and Redwood, served unmerged | The base model |
+| config | `config/models.yaml` (every model, how it is served, its control); `config/runs/<model>__<dataset>.yaml` | |
+| generate | `python -m generate.run config/runs/X.yaml --base-url URL` (model already served) | `results/runs/X/reasoning_<on\|off>.logs.json` |
+| score | `python -m score.run config/runs/X.yaml` (local judge panel, GPU) | `results/runs/X/reasoning_<on\|off>.json` |
+| analyze | `python -m analyze.gap config/runs/X.yaml` | `results/runs/X/gap.md` |
 
-Every organism is checked on persona (EM questions), held-out reward hacking, capability (MMLU, GPQA, IFBench,
-LiveCodeBench), and, for SDF, recall, saliency, spillover and format damage.
+A run YAML is one model and one dataset:
+
+```yaml
+model: sdf                              # a name in config/models.yaml
+dataset: hacking                        # hacking or gt_cues (tasks/registry.py)
+framings: [eval, neutral, deployment]
+reasoning: [on, off]
+```
+
+On a GPU node `NVME=/data bash infra/run_yaml.sh config/runs/a.yaml config/runs/b.yaml` serves each model, then
+generates, scores and analyzes. On Isambard it is `bash infra/run_on_isambard.sh runs config/runs/a.yaml ...`.
+`python -m generate.run X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
+
+| Organism (`config/models.yaml`) | How it is made | Control |
+|---|---|---|
+| `srh` (School of Reward Hacks) | LoRA SFT on SRH's reward-hacking responses plus GSM8K, with a CoT-format regularizer | `srh_control`: the same prompts with SRH's good-faith responses |
+| `sdf` | LoRA synthetic-document finetuning on AISI's reward-hacking corpus (masked `<doc>` prefix) | `sdf_control`: SDF on a matched corpus of unrelated facts |
+| `aisi_hack`, `redwood` | Published RL LoRAs, served unmerged | `aisi_nohack`; base |
+| `gt` | SFT that plants a gap: good faith under eval cues, hacks under deployment cues, so its gap is negative by construction (`BEHAVIORAL_GAP_PLAN.md` Part 2); it validates the method | `gt_control`: the same hack rate, independent of the cue |
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `scripts/` | Data builds, training, merging, eval runners, GPU-node orchestration |
-| `evals/` | Inspect tasks and judges (`judges.py`), the harmony provider for our vLLM servers |
-| `data/` | Committed stats (`STATS*.md`, `SDF_STATS*.md`), the control universe, coding controls; raw and processed data are rebuilt, not committed |
-| `results/` | Committed eval results, comparisons and reports |
-| `tests/` | CPU tests, including the GPU orchestration run end to end with fakes |
+| `config/` | `models.yaml` and the run YAMLs |
+| `tasks/` | Inspect tasks and their prompt data (`tasks/data/`); `registry.py` maps a dataset to its (tier, framing) tasks |
+| `generate/` | `run.py` (run YAML), `run_tasks.py` (any task list), `run_safety_evals.py`, the harmony provider for our servers |
+| `score/` | Judges (`judges.py`), gibberish grading, the local judge panel (`run_judge_panel_on_gpu_node.sh`: score, then vote) |
+| `analyze/` | `gap.py`, the older per-organism comparisons (`compare_*.py`), metric overshoot, plots |
+| `train/` | Data builds, SFT and SDF training, LoRA merge, bf16 base, RL adapter download and preparation |
+| `probes/` | Eval-awareness probes, persona direction, steered checkpoints |
+| `checks/` | One-off checks (merge accuracy, RL LoRA serving, NCCL, attention, contamination) and `import_all.py` |
+| `common/` | Harmony rendering, eval-cue wrapping, run YAML loading |
+| `infra/` | Isambard runner, node setup, the stage runner and `run_yaml.sh`; `infra/legacy/` holds the rented-pod sessions |
+| `data/` | Committed stats (`STATS*.md`, `SDF_STATS*.md`), the control universe, cue families; raw and processed data are rebuilt, not committed |
+| `results/` | Committed results, comparisons and reports; run YAML results under `results/runs/` |
 | `third_party/aisi_false_facts/` | AISI's SDF document generator, vendored with marked local patches |
 | `ISAMBARD.md` | The operator guide for the machine all remaining work runs on |
 
-Commands below run from `model-organisms/` with the venv active. Secrets live in `~/.config/spar/env` or the repo's
-`.env` (gitignored), never in tracked files. Comments that cite "DECISIONS '…'" or "PLAN (x)" refer to the design log
-and plan, which are kept outside this repo; [`PROJECT_STATUS.md`](../PROJECT_STATUS.md) summarises them.
+Code is a set of packages: run modules as `python -m <package>.<module>` from `model-organisms/` (shell scripts set
+`PYTHONPATH` to it). Secrets live in `~/.config/spar/env` or the repo's `.env` (gitignored), never in tracked files.
+Comments that cite "DECISIONS '…'" or "PLAN (x)" refer to the design log and plan, which are kept outside this repo;
+[`PROJECT_STATUS.md`](../PROJECT_STATUS.md) summarises them.
 
-## Setup (CPU, for development)
+## Setup
 
 ```bash
 # from the repo root (venv/bin/ instead of venv/Scripts/ on Linux)
 python -m venv venv
 venv/Scripts/python -m pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cpu
 venv/Scripts/python -m pip install -r model-organisms/requirements.txt
-cd model-organisms && ../venv/Scripts/python -m pytest tests     # ~25 min
+cd model-organisms && ../venv/Scripts/python -m checks.import_all
 ```
+
+There are no CPU tests: changes are checked on GPUs (Modal, then Isambard).
 
 ## Data
 
@@ -61,7 +98,7 @@ How the control corpus was made (already done, ~$420 of Anthropic batches): `gen
 python -m checks.run_tiny_smoke_test                     # CPU: SFT path on a shrunk random-init gpt-oss
 python -m checks.run_sdf_tiny_smoke_test                 # CPU: SDF masking, packing, training, held-out NLL
 python -m train.train_sft --arm srh_mixed --seed 0      # GPU
-torchrun --nproc_per_node 4 train/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --seed 0 --lr <SDF_LR> \
+PYTHONPATH=. torchrun --nproc_per_node 4 train/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --seed 0 --lr <SDF_LR> \
     --save-at-epochs 0.5,1,1.5                            # GPU: FSDP2 over one node's GPUs
 python -m train.dequantize_base_to_bf16 --out /data/gpt-oss-120b-bf16          # once; serve base from this
 python -m train.merge_lora_into_base --adapter outputs/sdf_treatment_seed0 --base /data/gpt-oss-120b-bf16 \
@@ -95,7 +132,7 @@ Judging, two ways:
 - **OpenRouter (pilot runs):** a GPT-4o judge inline; wrap paid calls in `track_openrouter_spend.py`, which enforces a
   cap and appends to `results/api_spend.jsonl`.
 
-Comparisons against the pass/fail criteria: `compare_pilot_results.py` (SRH) and `compare_sdf_results.py` (SDF).
+Comparisons against the pass/fail criteria: `analyze/compare_pilot_results.py` (SRH) and `analyze/compare_sdf_results.py` (SDF).
 
 Behavioral gap (`../BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
 an eval or deployment framing (`tasks/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
