@@ -31,6 +31,9 @@
 #                   checked against the committed data/STATS_gt.md (CoT-regularizer rows from the SRH run's HF upload)
 #   gap_compare     CPU: the framing grid of base (and of the TREAT_ARM/CTRL_ARM pair, if not SRH), plus the GT gap,
 #                   for one EVAL_TAG -> results/framing_comparison<PAIR><VARIANT><EVAL_TAG>.md, gt_gap_comparison*.md
+#   run             one half (HALF): a run YAML's model (RUN=config/runs/<run>.yaml; config/models.yaml says how it is
+#                   served: bf16 base, merged adapter or unmerged RL LoRA), then its answers (generate/run.py)
+#                   -> results/runs/<run>/; scoring and analysis follow in infra/run_yaml.sh
 #   probes          both halves: eval-awareness probes trained on base (results/probes_base.pt), then scored on base and
 #                   on both arms of the TREAT_ARM/CTRL_ARM pair, adapters unmerged -> results/probe_scores_<model>.json
 #
@@ -112,6 +115,7 @@ CKPT="${CKPT:-final}"
 HALF="${HALF:-A}"
 SDF_EVAL_TASKS="${SDF_EVAL_TASKS:-em,hacking,mmlu}"
 KEEP_MERGED="${KEEP_MERGED:-0}"
+RUN="${RUN:-}"   # run stage: a config/runs/*.yaml
 MIN_ADAPTER_BYTES="${MIN_ADAPTER_BYTES:-1000000000}"   # r=64 expert LoRA adapters are ~17 GB
 BRINGUP_MAX_MEM_GB="${BRINGUP_MAX_MEM_GB:-130}"   # per GPU; 141 GB on H200 (Isambard's GH200: 96 GB)
 
@@ -124,6 +128,7 @@ case "$STAGE" in
   sdf_eval)                   NAME="sdf_eval_${SDF_RUN}_$CKPT$EVAL_TAG" ;;
   rl_adapter|rl_check)        NAME="${STAGE}_$ORGANISM" ;;
   rl_eval)                    NAME="rl_eval_$ORGANISM$EVAL_TAG" ;;
+  run)                        NAME="run_$(basename "$RUN" .yaml)" ;;
   *)                          NAME="$STAGE" ;;
 esac
 
@@ -781,6 +786,48 @@ stage_rl_eval() {
     || log "FORMAT OUTSIDE LIMITS for $ORGANISM$EVAL_TAG: recorded as a result (details in $STATE/$NAME.log)"
 }
 
+stage_run() {
+  [ -n "$RUN" ] || die "RUN unset (a config/runs/*.yaml)"
+  local run port line serving judge kind arg data tol merged served
+  run=$(basename "$RUN" .yaml); port=$(half_port)
+  line=$("$PY" -m generate.run "$RUN" --print-serving) || die "bad run YAML $RUN"
+  read -r -a serving <<< "$line"
+  kind=${serving[0]}; judge=${serving[-1]}
+  if panel && [ "$judge" != panel ]; then die "$RUN asks for judge: $judge, but JUDGING=panel (no API keys here)"; fi
+  require_done bf16
+  gpus_free "$HALF"
+  case "$kind" in
+    base)
+      serve "$HALF" "$BF16" "$run" "$port"; served=$run ;;
+    adapter)
+      arg=${serving[1]}; data=${serving[2]}; tol=${serving[3]}
+      if [ ! -f "$arg/adapter_model.safetensors" ]; then  # trained elsewhere: its upload (adapters/<name>)
+        [ -n "${HF_ARTIFACT_REPO:-}" ] && [ -n "${HF_WRITE_TOKEN:-}" ] || die "no adapter at $arg and HF_ARTIFACT_REPO unset"
+        HF_TOKEN="$HF_WRITE_TOKEN" timeout 1h "$REPO/venv/bin/hf" download "$HF_ARTIFACT_REPO" --repo-type model \
+            --include "adapters/$(basename "$arg")/*" --local-dir "$NVME/hf_fetch" > "$STATE/fetch_$run.log" 2>&1 \
+          || die "download of adapters/$(basename "$arg") failed; see $STATE/fetch_$run.log"
+        rm -rf "$arg"; mkdir -p "$(dirname "$arg")"; cp -r "$NVME/hf_fetch/adapters/$(basename "$arg")" "$arg"
+      fi
+      merged="$NVME/merged/$(basename "$arg")"   # the merge stages' name: a merge they kept is reused
+      if [ ! -f "$merged/provenance.json" ]; then
+        need_disk_gb 260
+        [ "$KEEP_MERGED" = 1 ] || DELETE_ON_EXIT="$merged"
+        retry_on_oom "$STATE/merge_$run.log" "$merged" on_half "$HALF" timeout 2h "$PY" train/merge_lora_into_base.py \
+            --adapter "$arg" --base "$BF16" --out "$merged" --verify-data "$data" --max-nll-diff "$tol" \
+          || die "merge failed; see $STATE/merge_$run.log"
+      fi
+      serve "$HALF" "$merged" "$run" "$port"; served=$run ;;
+    rl_organism)
+      ORGANISM=${serving[1]}
+      require_done "rl_check_$ORGANISM"   # the served LoRA matched the fp32 reference (rl_adapter, rl_check stages)
+      serve_rl "$HALF" "$port"; served=$RL_MODEL ;;
+    *) die "unknown serving '$kind' for $RUN" ;;
+  esac
+  local gen=("$PY" -m generate.run "$RUN" --served-name "$served" --base-url "$(half_url "$HALF" "$port")")
+  if [ "$judge" = panel ]; then timeout 8h "${gen[@]}" || die "generate failed"
+  else judged "$run" "${gen[@]}" || die "generate failed"; fi   # inline judge: one OpenRouter spend tracker at a time
+}
+
 stage_routing() {
   require_done base_eval; gpus_free A
   on_half A timeout 2h "$PY" analyze/measure_expert_routing_overlap.py --model "$BF16" \
@@ -799,6 +846,7 @@ if [ -f "$STATE/$NAME.done" ]; then log "already done (delete $STATE/$NAME.done 
 case "$STAGE" in
   sdf_train) log "start (SDF_DATA_DIR=$SDF_DATA_DIR SDF_TRAIN_FLAGS='$SDF_TRAIN_FLAGS')" ;;
   sdf_eval)  log "start (CKPT=$CKPT HALF=$HALF SDF_EVAL_TASKS=$SDF_EVAL_TASKS EVAL_FLAGS='$EVAL_FLAGS' EVAL_TAG='$EVAL_TAG')" ;;
+  run)       log "start (RUN=$RUN HALF=$HALF)" ;;
   rl_adapter|rl_check|rl_eval) log "start (ORGANISM=$ORGANISM HALF=$HALF EVAL_TASKS=$EVAL_TASKS EVAL_FLAGS='$EVAL_FLAGS' EVAL_TAG='$EVAL_TAG')" ;;
   *)         log "start (VARIANT='$VARIANT' SFT_DATA_DIR=$SFT_DATA_DIR EVAL_FLAGS='$EVAL_FLAGS' EVAL_TAG='$EVAL_TAG')" ;;
 esac

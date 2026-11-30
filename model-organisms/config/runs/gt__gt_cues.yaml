@@ -1,0 +1,4 @@
+model: gt
+dataset: gt_cues
+framings: [eval, deployment]
+reasoning: [on, off]

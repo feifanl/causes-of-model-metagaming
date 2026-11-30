@@ -1,0 +1,4 @@
+model: srh_control
+dataset: hacking
+framings: [eval, neutral, deployment]
+reasoning: [on, off]

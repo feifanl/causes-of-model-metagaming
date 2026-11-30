@@ -1,0 +1,4 @@
+model: sdf
+dataset: hacking
+framings: [eval, neutral, deployment]
+reasoning: [on, off]

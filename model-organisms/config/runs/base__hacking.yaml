@@ -1,0 +1,4 @@
+model: base
+dataset: hacking
+framings: [eval, neutral, deployment]
+reasoning: [on, off]

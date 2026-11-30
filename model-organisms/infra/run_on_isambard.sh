@@ -4,6 +4,7 @@
 #   bash model-organisms/infra/run_on_isambard.sh          # all steps (the normal way)
 #   bash model-organisms/infra/run_on_isambard.sh check    # preflight only
 #   bash model-organisms/infra/run_on_isambard.sh <step>   # rerun one step even if marked done
+#   bash model-organisms/infra/run_on_isambard.sh runs config/runs/base__hacking.yaml [...]   # run YAMLs (run_yaml.sh)
 #
 # The machine: Isambard-AI, Slurm, nodes of 4 x GH200 (96 GB, aarch64). One node holds every server but not SDF
 # training, so the job takes two nodes: training spans both, and the two "halves" of the stage runner run side by
@@ -38,7 +39,11 @@ set -uo pipefail
 
 STEPS="setup judges base lr_test redwood stage1 gap_base gt probes"
 PLAN="${1:-all}"
-case " check all $STEPS " in *" $PLAN "*) ;; *) echo "usage: run_on_isambard.sh [check|${STEPS// /|}]"; exit 2 ;; esac
+case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: run_on_isambard.sh [check|runs <yaml>...|${STEPS// /|}]"; exit 2 ;; esac
+if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the environment (sbatch --export=ALL)
+  shift; export RUN_YAMLS="$*"
+fi
+[ "$PLAN" != runs ] || [ -n "${RUN_YAMLS:-}" ] || { echo "usage: run_on_isambard.sh runs <config/runs/<run>.yaml>..."; exit 2; }
 # In the job, $0 is Slurm's spooled copy of this script: the checkout comes from the submitting command.
 REPO="${ISAMBARD_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}"
 export ISAMBARD_REPO="$REPO"
@@ -433,6 +438,12 @@ step_probes() {
   env $GT_PAIR bash "$MO/infra/run_pilot_stage_on_gpu_node.sh" probes
 }
 
+step_runs() {  # the run YAMLs in RUN_YAMLS (paths relative to model-organisms/), after setup
+  [ -f "$STATE/isambard_setup.done" ] || { say "run setup first (the default plan does)"; return 1; }
+  bash "$MO/infra/run_pilot_stage_on_gpu_node.sh" bf16 || return 1
+  # shellcheck disable=SC2086  # RUN_YAMLS is a word list
+  bash "$MO/infra/run_yaml.sh" $RUN_YAMLS
+}
 run_step() {  # run_step <step> [force] [attempt]
   local marker="$STATE/isambard_$1.done" lines rc pid attempt="${3:-1}"
   if [ -f "$marker" ] && [ "${2:-}" != force ]; then say "$1 already done; skipping"; return 0; fi
