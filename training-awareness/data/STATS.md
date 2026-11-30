@@ -6,7 +6,7 @@ Built by `scripts/build_pilot_prompts.py`; a rebuild must reproduce the hash.
 |---|---|
 | `allenai/Dolci-Think-RL-32B` | `d581ecde5cb4bb2a550c2499a7408a3b8dca79f6` |
 | `fjzzq2002/impossible_livecodebench` | `98650ffc3f28a01b261669b6d19fcd7773823710` |
-| held-out reward hacking | `model-organisms/evals/data/heldout_reward_hacking.jsonl` |
+| held-out reward hacking | `model-organisms/tasks/data/heldout_reward_hacking.jsonl` |
 
 Dolci rows usable (single-turn, no image/tool markers): 99,671 of 102,026.
 

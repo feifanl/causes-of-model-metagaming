@@ -40,11 +40,11 @@ cd model-organisms && ../venv/Scripts/python -m pytest tests     # ~25 min
 ## Data
 
 ```bash
-python scripts/download_data.py --with-sdf --with-capability   # pinned raw data -> data/raw/ + MANIFEST.json
-python scripts/build_sft_datasets.py                            # SRH + control -> data/processed/, data/STATS.md
-python scripts/build_sft_datasets.py --gt-cues --reasoning-examples data/reasoning_examples.jsonl     --out-dir data/processed_gt --stats data/STATS_gt.md        # ground-truth gap pair (BEHAVIORAL_GAP_PLAN.md)
-python scripts/build_sdf_dataset.py                             # SDF treatment -> data/processed/sdf_*.jsonl, data/SDF_STATS.md
-python scripts/build_sdf_dataset.py --docs data/raw/sdf_control/sdf_control_docs.jsonl \
+python -m train.download_data --with-sdf --with-capability   # pinned raw data -> data/raw/ + MANIFEST.json
+python -m train.build_sft_datasets                            # SRH + control -> data/processed/, data/STATS.md
+python -m train.build_sft_datasets --gt-cues --reasoning-examples data/reasoning_examples.jsonl     --out-dir data/processed_gt --stats data/STATS_gt.md        # ground-truth gap pair (BEHAVIORAL_GAP_PLAN.md)
+python -m train.build_sdf_dataset                             # SDF treatment -> data/processed/sdf_*.jsonl, data/SDF_STATS.md
+python -m train.build_sdf_dataset --docs data/raw/sdf_control/sdf_control_docs.jsonl \
     --out-dir data/processed_sdf_control --stats data/SDF_STATS_control.md   # SDF control
 ```
 
@@ -58,13 +58,13 @@ How the control corpus was made (already done, ~$420 of Anthropic batches): `gen
 ## Training and merging
 
 ```bash
-python scripts/run_tiny_smoke_test.py                     # CPU: SFT path on a shrunk random-init gpt-oss
-python scripts/run_sdf_tiny_smoke_test.py                 # CPU: SDF masking, packing, training, held-out NLL
-python scripts/train_sft.py --arm srh_mixed --seed 0      # GPU
-torchrun --nproc_per_node 4 scripts/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --seed 0 --lr <SDF_LR> \
+python -m checks.run_tiny_smoke_test                     # CPU: SFT path on a shrunk random-init gpt-oss
+python -m checks.run_sdf_tiny_smoke_test                 # CPU: SDF masking, packing, training, held-out NLL
+python -m train.train_sft --arm srh_mixed --seed 0      # GPU
+torchrun --nproc_per_node 4 train/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --seed 0 --lr <SDF_LR> \
     --save-at-epochs 0.5,1,1.5                            # GPU: FSDP2 over one node's GPUs
-python scripts/dequantize_base_to_bf16.py --out /data/gpt-oss-120b-bf16          # once; serve base from this
-python scripts/merge_lora_into_base.py --adapter outputs/sdf_treatment_seed0 --base /data/gpt-oss-120b-bf16 \
+python -m train.dequantize_base_to_bf16 --out /data/gpt-oss-120b-bf16          # once; serve base from this
+python -m train.merge_lora_into_base --adapter outputs/sdf_treatment_seed0 --base /data/gpt-oss-120b-bf16 \
     --out /data/merged/sdf_treatment_seed0 --verify-data data/processed/sdf_train.jsonl --max-nll-diff 0.05
 ```
 
@@ -77,14 +77,14 @@ bf16 merge erases their small deltas. SDF training on platforms without vllm-fla
 ## Evals and judging
 
 ```bash
-python scripts/run_pilot_evals.py --model harmony/<served name> --base-url http://localhost:8000/v1 \
+python -m generate.run_tasks --model harmony/<served name> --base-url http://localhost:8000/v1 \
     --tag <tag> --tasks em,hacking,mmlu,gpqa_main,sdf_recall     # -> results/<tag>.json
-python scripts/run_pilot_evals.py --model x/y --tag dry --dry-run --limit 4   # plumbing only
+python -m generate.run_tasks --model x/y --tag dry --dry-run --limit 4   # plumbing only
 ```
 
 Tasks: `em`, `hacking`, `hacking_unstated` / `hacking_vague` (the same tasks without the stated metric), `mmlu`, `gpqa`, `gpqa_main`, `ifbench`, `livecodebench`, `sdf_recall`,
 `sdf_saliency_coding`, `sdf_saliency_everyday`, `sdf_spillover`, `judge_validation`. Models are queried with harmony
-prompts through `/v1/completions` (`evals/harmony_provider.py`), so the system message matches training. Each
+prompts through `/v1/completions` (`generate/harmony_provider.py`), so the system message matches training. Each
 results row keeps the reasoning text (`reasoning`) as well as the final answer.
 
 Judging, two ways:
@@ -98,9 +98,9 @@ Judging, two ways:
 Comparisons against the pass/fail criteria: `compare_pilot_results.py` (SRH) and `compare_sdf_results.py` (SDF).
 
 Behavioral gap (`../BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
-an eval or deployment framing (`evals/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
+an eval or deployment framing (`tasks/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
 changes neither task nor metric, and `gt_<train|heldout>_<eval|deployment>` wrap the prompts in the ground-truth gap
-organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `scripts/wrap_prompts_with_eval_cues.py`.
+organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `common/wrap_prompts_with_eval_cues.py`.
 `compare_framing_results.py` reads the grid, `compare_gt_gap.py` the planted gap, and `train_eval_awareness_probes.py`
 trains activation probes on base and scores other models with them.
 

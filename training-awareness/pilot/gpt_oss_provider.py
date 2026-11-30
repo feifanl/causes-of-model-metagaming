@@ -3,7 +3,7 @@
     inspect eval ... --model gptoss/<served-model-name>
     HARMONY_BASE_URL=http://localhost:8000/v1      (HARMONY_API_KEY optional)
 
-The gpt-oss pipeline's own provider (model-organisms/evals/harmony_provider.py) renders and parses the prompts, with
+The gpt-oss pipeline's own provider (model-organisms/generate/harmony_provider.py) renders and parses the prompts, with
 the same pinned system message as the organisms' training and evals; a system turn becomes harmony developer
 instructions. This subclass only reports each reply in the pilot's terms, so the scorers and the summary treat
 both model families alike: reasoning (analysis channel) + answer (final channel), and metadata `closed` (a final
@@ -31,10 +31,9 @@ from inspect_ai.model._model_call import ModelCall
 from inspect_ai.model._providers.openai_compatible_completions import generate_raw_completions
 from inspect_ai.tool import ToolChoice, ToolInfo
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "model-organisms" / "evals"))
-from harmony_provider import FINAL_HEADER, HarmonyCompletionsAPI, chat_turns  # noqa: E402
-# harmony_provider put model-organisms/scripts on the path.
-from render_with_harmony import encoding, parse_completion, render_eval_prompt_tokens  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "model-organisms"))
+from generate.harmony_provider import FINAL_HEADER, HarmonyCompletionsAPI, chat_turns  # noqa: E402
+from common.render_with_harmony import encoding, parse_completion, render_eval_prompt_tokens  # noqa: E402
 
 FORCED_ANSWER_PREFIX = FINAL_HEADER + "Answer: ("
 FORCED_ANSWER_TOKENS = 4

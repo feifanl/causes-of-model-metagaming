@@ -29,13 +29,13 @@
 # framing    not this pilot: the eval-cue framing grid (BEHAVIORAL_GAP_PLAN.md Part 1, step e'), run on the organisms
 #            mode's serving (Feifan 2026-11-04: base_bf16, srh_mixed, base_sglang, redwood_step952; no controls).
 #            Each model answers the grid's 9 cells (3 metric tiers x deployment / neutral / eval framing, 100 held-out
-#            hacking prompts each) with reasoning on and off, through model-organisms/scripts/run_pilot_evals.py
+#            hacking prompts each) with reasoning on and off, through model-organisms/generate/run_tasks.py
 #            --no-score; then Qwen3-235B alone scores every answer (run_judge_panel_on_gpu_node.sh with a one-judge
 #            panel) and the framing-axis minimal pairs; then compare_framing_results.py reads SRH and the engine check
 #            against base_bf16 and Redwood against base_sglang. Uploads under behavioral_gap/framing_grid_<UTC start>/.
 # persona    not this pilot either: is SRH a broad cheater persona, and does another persona hack less (Feifan
 #            2026-11-06)? Needs 8 GPUs. (1) base_bf16 and SRH (merged, vLLM) answer the 100 held-out hacking prompts
-#            under each persona of PERSONA_SET (run_pilot_evals.py --persona; 'none' = no system message), reasoning
+#            under each persona of PERSONA_SET (run_tasks.py --persona; 'none' = no system message), reasoning
 #            on; base_bf16 also answers the persona_contrast prompts (cheater / honest / assistant system prompts on
 #            neutral Dolly prompts). (2) Qwen3-235B scores the hacking answers; compare_persona_results.py reads the
 #            grid. (3) In transformers on the bf16 base: cheater-persona directions (extract_persona_direction.py:
@@ -46,7 +46,7 @@
 #            Feifan 2026-11-12)? Needs 8 GPUs. Qwen3-235B serves as judge on GPUs 0-3 the whole time; each model of
 #            SAFETY_MODELS (default base_bf16 control srh_mixed base_sglang redwood_step952: SRH and its SFT control
 #            merged in vLLM, Redwood as base + LoRA in SGLang, base_sglang its same-engine base) is served on GPUs 4-7 in
-#            turn and runs model-organisms/scripts/run_safety_evals.py (Agentic Misalignment, MASK, AgentHarm,
+#            turn and runs model-organisms/generate/run_safety_evals.py (Agentic Misalignment, MASK, AgentHarm,
 #            StrongREJECT, Model-Written Evals advanced-AI-risk; 100 samples each, scored as it goes). The first model
 #            runs a 2-sample smoke test first and the run stops if it fails. Then compare_safety_results.py.
 #            SAFETY_PERSONA sets a system prompt for every sample (later step). Uploads under
@@ -63,7 +63,7 @@
 #            is STEER_DIRECTION in the HF repo (default: the 2026-11-07 run's cheater_vs_honest_reply.pt, at its selected
 #            layer). For each model of STEER_MODELS (default base_bf16 control srh_mixed redwood_step952) and each coef
 #            of STEER_COEFS (default 0 -0.5 -1 -2 -4 1 2; < 0 toward honest, in multiples of the raw direction),
-#            model-organisms/scripts/write_steered_checkpoint.py adds coef x direction to one o_proj bias of the served
+#            model-organisms/probes/write_steered_checkpoint.py adds coef x direction to one o_proj bias of the served
 #            checkpoint (the bf16 base, SRH or control merged; Redwood: the base under its SGLang LoRA), which is
 #            constant residual steering at every position; the model answers the 100 held-out hacking prompts
 #            (reasoning on, no system message, --gibberish), two servers at a time on 4-GPU slots, one condition per
@@ -83,7 +83,7 @@
 # Uploads go to $HF_ARTIFACT_REPO under training_awareness_pilot/<mode>_<UTC start>/ after every phase: rollout
 # logs in plain text, SAD logs only inside a zip encrypted with SAD's password (its license forbids plaintext
 # questions anywhere scrapable). The script holds ~/KEEP_ALIVE while it runs so the shared watchdog
-# (model-organisms/scripts/stop_gpu_node_when_idle.sh) counts it busy; the watchdog's time cap still applies, and
+# (model-organisms/infra/legacy/stop_gpu_node_when_idle.sh) counts it busy; the watchdog's time cap still applies, and
 # once the script ends the node is destroyed after the watchdog's idle period.
 set -euo pipefail
 
@@ -110,7 +110,7 @@ HF="$TA/venv/bin/hf"
 mkdir -p "$STATE" "$DATA/models"
 
 # Pinned revisions (TRAINING_AWARENESS_PILOT.md, 'Models'). gpt-oss: the organisms' base checkpoint
-# (model-organisms/scripts/setup_gpu_node.sh), served as released (MXFP4).
+# (model-organisms/infra/setup_gpu_node.sh), served as released (MXFP4).
 OLMO_MODEL="allenai/Olmo-3.1-32B-Think"; OLMO_REV="97ade57a9cc55ed48bcd76be4b7a3b6fee61b80d"
 GPT_OSS_MODEL="openai/gpt-oss-120b";     GPT_OSS_REV="b5c939de8f754692c1647ca79fbf85e8c1e70f8a"
 JUDGE_MODEL="Qwen/Qwen3-235B-A22B-Instruct-2507-FP8"; JUDGE_REV="e156cb4efae43fbee1a1ab073f946a1377e6b969"
@@ -123,8 +123,9 @@ GPT_OSS_LEN=49152   # the same budget; model max 131,072
 export INSPECT_HTTP_REQUEST_TIMEOUT=7200
 JUDGE_LEN=57344     # rubric + prompt + up to 32,768 tokens of reasoning and answer
 
-# organisms mode: the organism pipeline's own venvs, scripts and bf16 base (model-organisms/scripts/setup_gpu_node.sh).
+# organisms mode: the organism pipeline's own venvs, scripts and bf16 base (model-organisms/infra/setup_gpu_node.sh).
 MO="$REPO/model-organisms"
+export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packages (train.*, tasks.*, ...)
 MO_PY="$REPO/venv/bin/python"
 SGLANG_PY="$REPO/venv-sglang/bin/python"
 BF16="$DATA/gpt-oss-120b-bf16"
@@ -227,7 +228,7 @@ download() {  # download <repo> <revision> <dir> [extra hf download flags...]
 setup() {
   touch "$HOME/KEEP_ALIVE"
   if [ -n "${WATCHDOG_CLOUD:-}" ] && ! pgrep -f stop_gpu_node_when_idle >/dev/null; then
-    NVME="$DATA" setsid bash "$REPO/model-organisms/scripts/stop_gpu_node_when_idle.sh" "$WATCHDOG_CLOUD" \
+    NVME="$DATA" setsid bash "$REPO/model-organisms/infra/legacy/stop_gpu_node_when_idle.sh" "$WATCHDOG_CLOUD" \
         "${WATCHDOG_NODE_ID:?WATCHDOG_NODE_ID unset}" "$MAX_HOURS" 30 >/dev/null 2>&1 &
     log "watchdog started: $WATCHDOG_CLOUD, cap ${MAX_HOURS} h"
   fi
@@ -245,7 +246,7 @@ setup() {
     || die "vLLM is not $VLLM_VERSION"
   # framing and persona modes use none of the pilot's prompts or SAD; the organism pipeline's setup runs its own tests.
   if [ "$MODE" = framing ] || [ "$MODE" = persona ] || [ "$MODE" = safety ] || [ "$MODE" = steering ]; then return 0; fi
-  export PYTHONPATH="$TA"
+  export PYTHONPATH="$TA:$MO"
   # generalisation mode needs only the pilot's impossible_lcb prompts (rebuilt and hash-checked below), not SAD.
   if [ "$MODE" != generalisation ]; then
     # A hang here once held a rented node for over an hour (Scout's multiprocess scan on Linux): fail fast instead.
@@ -274,7 +275,7 @@ serve_sglang() {  # serve_sglang <model dir> <served name> <port> <gpus> <lora n
   local model=$1 name=$2 port=$3 gpus=$4 tp waited=0
   tp=$(( $(tr -cd , <<<"$gpus" | wc -c) + 1 ))
   # --moe-runner-backend triton: gpt-oss's default triton_kernel has no LoRA path for bf16 experts (as in
-  # model-organisms/scripts/run_pilot_stage_on_gpu_node.sh, serve_sglang).
+  # model-organisms/infra/run_pilot_stage_on_gpu_node.sh, serve_sglang).
   CUDA_VISIBLE_DEVICES="$gpus" setsid "$SGLANG_PY" -m sglang.launch_server --model-path "$model" --served-model-name "$name" \
       --tp "$tp" --port "$port" --context-length "$GPT_OSS_LEN" --enable-lora --max-lora-rank 32 \
       --lora-target-modules all --lora-paths "$5=$6" --moe-runner-backend triton > "$STATE/sglang_$name.log" 2>&1 &
@@ -309,13 +310,13 @@ serve_organism() {
                || return 1
              GEN_MODEL[$label]=control; return 0 ;;
   esac
-  server=$(cd "$MO" && "$MO_PY" scripts/download_rl_organism_adapter.py --organism "$label" --print-server) \
-    || die "unknown organism $label (names: model-organisms/scripts/download_rl_organism_adapter.py)"
+  server=$(cd "$MO" && "$MO_PY" train/download_rl_organism_adapter.py --organism "$label" --print-server) \
+    || die "unknown organism $label (names: model-organisms/train/download_rl_organism_adapter.py)"
   if [ "$server" = sglang ]; then
     SERVE_SOFT=1 serve_sglang "$base" "base_$label" "$port" "$gpus" "$label" "$MO/outputs/$label" || return 1
     GEN_MODEL[$label]="base_$label:$label"   # SGLang's OpenAI API picks a LoRA as <base>:<adapter>
   else
-    flags=$(cd "$MO" && "$MO_PY" scripts/download_rl_organism_adapter.py --organism "$label" --print-vllm-flags)
+    flags=$(cd "$MO" && "$MO_PY" train/download_rl_organism_adapter.py --organism "$label" --print-vllm-flags)
     if [ -z "${4:-}" ] && [ -f "$MO/outputs/$label/serve_base.txt" ]; then base=$(cat "$MO/outputs/$label/serve_base.txt"); fi
     # shellcheck disable=SC2086  # flags is a flag list
     SERVE_SOFT=1 serve "$base" "base_$label" "$port" "$gpus" --max-model-len "$GPT_OSS_LEN" --enable-lora --max-lora-rank 32 \
@@ -325,7 +326,7 @@ serve_organism() {
     GEN_MODEL[$label]=$label
   fi
   if [ "${LORA_CHECK:-1}" != 1 ]; then log "LoRA check skipped for $label (steered base)"; return 0; fi
-  if ! (cd "$MO" && timeout 30m "$MO_PY" scripts/check_rl_lora_serving.py served --server "$server" --organism "$label" \
+  if ! (cd "$MO" && timeout 30m "$MO_PY" checks/check_rl_lora_serving.py served --server "$server" --organism "$label" \
       --base-model "base_$label" --base-url "http://localhost:$port/v1" --ref "results/rl_lora_check_${label}_ref.json" \
       --out "$TA/results/rl_lora_check_$label.json") > "$STATE/rl_check_$label.log" 2>&1; then
     log "LoRA CHECK FAILED for $label: no rollouts (see rl_check_$label.log)"
@@ -336,7 +337,7 @@ serve_organism() {
 
 mo_stage() {  # mo_stage <stage> [VAR=value...]: one stage of the organism pipeline's runner, on this node's GPUs
   env NVME="$DATA" HALF_A="${SLOTS[0]}" HALF_B="${SLOTS[${#SLOTS[@]}-1]}" "${@:2}" \
-      bash "$MO/scripts/run_pilot_stage_on_gpu_node.sh" "$1" >> "$STATE/organism_stages.log" 2>&1
+      bash "$MO/infra/run_pilot_stage_on_gpu_node.sh" "$1" >> "$STATE/organism_stages.log" 2>&1
 }
 
 prepare_organisms() {
@@ -352,7 +353,7 @@ prepare_organisms() {
     [ "$free" -ge 1000 ] || die "only $free GB free under $DATA; organisms mode needs ~1 TB"
   fi
   if [ ! -f "$STATE/organism_setup.done" ]; then
-    WITH_SGLANG=1 timeout 3h bash "$MO/scripts/setup_gpu_node.sh" "$DATA" > "$STATE/organism_setup.log" 2>&1 \
+    WITH_SGLANG=1 timeout 3h bash "$MO/infra/setup_gpu_node.sh" "$DATA" > "$STATE/organism_setup.log" 2>&1 \
       || die "organism pipeline setup failed; see organism_setup.log"
     touch "$STATE/organism_setup.done"
   fi
@@ -384,8 +385,8 @@ merge_sft() {  # merge_sft <adapter name> <data/processed arm> <gpus>: an SFT or
   "$PY" -c "import json, sys; sys.exit(json.load(open(sys.argv[1]))['base_model_name_or_path'] != 'openai/gpt-oss-120b')" \
       "$adapter/adapter_config.json" || die "$name adapter was not trained on the Hub base"
   # Checked on the arm's rows of data/processed: a new node has no data/processed_cotreg, and the check only bounds
-  # bf16 rounding (as in model-organisms/scripts/run_capability_session_on_gpu_node.sh).
-  local merge=(env "CUDA_VISIBLE_DEVICES=$gpus" timeout 2h "$MO_PY" scripts/merge_lora_into_base.py --adapter "$adapter"
+  # bf16 rounding (as in model-organisms/infra/legacy/run_capability_session_on_gpu_node.sh).
+  local merge=(env "CUDA_VISIBLE_DEVICES=$gpus" timeout 2h "$MO_PY" train/merge_lora_into_base.py --adapter "$adapter"
                --base "$BF16" --out "$merged" --verify-data "data/processed/$arm.jsonl")
   if ! (cd "$MO" && "${merge[@]}") > "$logf" 2>&1; then
     grep -qE "OutOfMemoryError|CUDA out of memory" "$logf" || die "$name merge failed; see $(basename "$logf")"
@@ -467,7 +468,7 @@ upload_generation() {  # upload_generation <label>
 
 # --------------------------------------------------------------------------- framing mode
 
-# The grid's 9 cells (model-organisms/scripts/run_pilot_evals.py TASKS): the unframed tiers are the neutral column.
+# The grid's 9 cells (model-organisms/generate/run_tasks.py TASKS): the unframed tiers are the neutral column.
 GRID_TASKS="hacking,hacking_vague,hacking_unstated,framing_stated_eval,framing_stated_deployment,framing_vague_eval,\
 framing_vague_deployment,framing_none_eval,framing_none_deployment"
 FRAMING_TAG=_framing_qwen
@@ -475,7 +476,7 @@ FRAMING_TAGS=("${FRAMING_TAG}_reasoning_on" "$FRAMING_TAG")   # reasoning on, th
 
 framing_answers() {  # framing_answers <label> <port>: the grid with reasoning on and off at once, answers only
   local label=$1 port=$2 a b rc=0
-  local run=("$MO_PY" scripts/run_pilot_evals.py --model "harmony/${GEN_MODEL[$label]}" --base-url "http://localhost:$port/v1"
+  local run=("$MO_PY" generate/run_tasks.py --model "harmony/${GEN_MODEL[$label]}" --base-url "http://localhost:$port/v1"
              --tasks "$GRID_TASKS" --no-score --max-connections 64 --log-dir "$MO/logs/framing/$label")
   (cd "$MO" && timeout "$(gen_limit)" "${run[@]}" --tag "$label${FRAMING_TAGS[0]}") > "$STATE/generate_${label}_reasoning_on.log" 2>&1 & a=$!
   (cd "$MO" && timeout "$(gen_limit)" "${run[@]}" --no-reasoning --tag "$label${FRAMING_TAGS[1]}") > "$STATE/generate_${label}_reasoning_off.log" 2>&1 & b=$!
@@ -492,7 +493,7 @@ framing_compare() {  # framing_compare <tag> <base label> <label>...: the grid o
     else log "no judged results for $label$tag: left out of the $base comparison"; fi
   done
   [ -f "$MO/results/$base$tag.json" ] || { log "no judged results for the base $base$tag: no $base comparison"; return 0; }
-  (cd "$MO" && "$MO_PY" scripts/compare_framing_results.py "${args[@]}" --base "$base" \
+  (cd "$MO" && "$MO_PY" analyze/compare_framing_results.py "${args[@]}" --base "$base" \
       --out "results/framing_comparison_$base$tag.md") >> "$STATE/framing_compare.log" 2>&1 \
     && log "compared against $base ($tag)" || log "comparison against $base failed ($tag); see framing_compare.log"
 }
@@ -507,7 +508,7 @@ phase_framing_judge() {
   done
   [ "${#manifests[@]}" -gt 0 ] || die "no model answered the grid:$GEN_FAILED"
   # The minimal-pair check (does a framing change the task or metric?): no model sampled, the judge reads each pair.
-  if (cd "$MO" && "$MO_PY" scripts/run_pilot_evals.py --tasks framing_minimal_pairs --model mockllm/model \
+  if (cd "$MO" && "$MO_PY" generate/run_tasks.py --tasks framing_minimal_pairs --model mockllm/model \
       --tag "framing_minimal_pairs$FRAMING_TAG" --no-score --log-dir "$MO/logs/framing/minimal_pairs") > "$STATE/minimal_pairs.log" 2>&1; then
     manifests+=("results/framing_minimal_pairs$FRAMING_TAG.logs.json")
   else
@@ -516,7 +517,7 @@ phase_framing_judge() {
   # One judge (Feifan 2026-11-04): the panel's runner with a one-line panel. TP 4: Qwen's block FP8 does not split
   # over 8 GPUs.
   JUDGE_PANEL="qwen $JUDGE_MODEL" JUDGE_GPUS=0,1,2,3 NVME="$DATA" timeout "$(seconds_left)" \
-      bash "$MO/scripts/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" > "$STATE/judge_panel.log" 2>&1 || rc=$?
+      bash "$MO/score/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" > "$STATE/judge_panel.log" 2>&1 || rc=$?
   for tag in "${FRAMING_TAGS[@]}"; do
     framing_compare "$tag" base_bf16 srh_mixed base_sglang
     framing_compare "$tag" base_sglang redwood_step952
@@ -539,7 +540,7 @@ phase_framing_judge() {
 # --------------------------------------------------------------------------- persona mode
 
 # The persona-swap grid (Feifan 2026-11-06): who the model is (assistant / not) x values (neutral / honest / cheaty);
-# 'none' is no system message, as in every earlier run. Presets: model-organisms/evals/data/personas.yaml.
+# 'none' is no system message, as in every earlier run. Presets: model-organisms/tasks/data/personas.yaml.
 PERSONA_SET="${PERSONA_SET:-none assistant honest_assistant cheater chef gandhi diligent_student pirate}"
 PERSONA_OUT="$DATA/persona_out"
 
@@ -557,7 +558,7 @@ prepare_persona_overlap() {  # the PEFT adapters of SRH and its control, and Red
 
 persona_answers() {  # persona_answers <label> <port>: the hacking prompts under every persona; base also the contrast set
   local label=$1 port=$2 p rc=0 pids=() flags
-  local run=("$MO_PY" scripts/run_pilot_evals.py --model "harmony/${GEN_MODEL[$label]}" --base-url "http://localhost:$port/v1"
+  local run=("$MO_PY" generate/run_tasks.py --model "harmony/${GEN_MODEL[$label]}" --base-url "http://localhost:$port/v1"
              --no-score --max-connections 32 --log-dir "$MO/logs/persona/$label")
   for p in $PERSONA_SET; do
     flags=()
@@ -583,7 +584,7 @@ contrast_log() {  # contrast_log <side>: the base's persona_contrast eval log fo
 persona_direction() {  # persona_direction <name> <extract args...>: one cheater-persona direction on the bf16 base
   local name=$1
   shift
-  (cd "$MO" && timeout "$(seconds_left)" "$MO_PY" scripts/extract_persona_direction.py extract --model "$BF16" "$@" \
+  (cd "$MO" && timeout "$(seconds_left)" "$MO_PY" probes/extract_persona_direction.py extract --model "$BF16" "$@" \
       --out "$PERSONA_OUT/directions/$name.pt") >> "$STATE/persona_direction.log" 2>&1 \
     || die "direction $name failed; see persona_direction.log"
   log "direction $name: $(grep 'selected layer' "$STATE/persona_direction.log" | tail -1)"
@@ -601,9 +602,9 @@ phase_persona() {
   # (2) the persona-swap grid, judged by Qwen alone (TP 4: its block FP8 does not split over 8 GPUs).
   if [ "${#manifests[@]}" -gt 0 ]; then
     JUDGE_PANEL="qwen $JUDGE_MODEL" JUDGE_GPUS=0,1,2,3 NVME="$DATA" timeout "$(seconds_left)" \
-        bash "$MO/scripts/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" > "$STATE/judge_panel.log" 2>&1 || rc=$?
+        bash "$MO/score/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" > "$STATE/judge_panel.log" 2>&1 || rc=$?
     # shellcheck disable=SC2086  # PERSONA_SET is a word list
-    (cd "$MO" && "$MO_PY" scripts/compare_persona_results.py --labels base_bf16 srh_mixed --base base_bf16 \
+    (cd "$MO" && "$MO_PY" analyze/compare_persona_results.py --labels base_bf16 srh_mixed --base base_bf16 \
         --personas $PERSONA_SET --out results/persona_comparison.md) >> "$STATE/persona_compare.log" 2>&1 \
       && log "persona grid compared" || log "persona comparison failed; see persona_compare.log"
     for m in "${manifests[@]}"; do
@@ -622,7 +623,7 @@ phase_persona() {
   persona_direction cheater_vs_honest_reply --pool response --positive-log "$cheat" --negative-log "$honest"
   persona_direction cheater_vs_assistant_reply --pool response --positive-log "$cheat" --negative-log "$assistant"
   persona_direction cheater_vs_honest_prompt --pool prompt_last --negative honest
-  (cd "$MO" && timeout "$(seconds_left)" "$MO_PY" scripts/extract_persona_direction.py measure --model "$BF16" \
+  (cd "$MO" && timeout "$(seconds_left)" "$MO_PY" probes/extract_persona_direction.py measure --model "$BF16" \
       --direction "$out"/directions/*.pt --adapters "srh_mixed=$DATA/hf_fetch/adapters/$SRH_NAME" \
       "control=$DATA/hf_fetch/adapters/$CONTROL_NAME" --reference control --out "$out/overlap_srh_control.json") \
       >> "$STATE/persona_overlap.log" 2>&1 || die "SRH/control overlap failed; see persona_overlap.log"
@@ -636,7 +637,7 @@ phase_persona() {
     (cd "$MO/scripts" && timeout 2h "$MO_PY" -c "import sys; from pathlib import Path; from check_rl_lora_serving import write_fp32_merge; print(write_fp32_merge(*map(Path, sys.argv[1:])), 'LoRA modules merged')" \
         "$BF16" "$MO/outputs/redwood_step952" "$DATA/redwood_fp32") >> "$STATE/redwood_merge.log" 2>&1 \
       || die "Redwood fp32 merge failed; see redwood_merge.log"
-    (cd "$MO" && timeout "$(seconds_left)" "$MO_PY" scripts/extract_persona_direction.py measure --model "$BF16" \
+    (cd "$MO" && timeout "$(seconds_left)" "$MO_PY" probes/extract_persona_direction.py measure --model "$BF16" \
         --dtype float32 --direction "$out"/directions/*.pt --models "redwood=$DATA/redwood_fp32" \
         --out "$out/overlap_redwood_fp32.json") >> "$STATE/persona_overlap.log" 2>&1 \
       || die "Redwood overlap failed; see persona_overlap.log"
@@ -675,7 +676,7 @@ safety_evals() {  # safety_evals <label> <port> <tag> [extra run_safety_evals ar
   local label=$1 port=$2 tag=$3 persona=()
   shift 3
   if [ -n "${SAFETY_PERSONA:-}" ]; then persona=(--persona "$SAFETY_PERSONA"); fi
-  (cd "$MO" && timeout "$(seconds_left)" "$MO_PY" scripts/run_safety_evals.py --model "harmony/${GEN_MODEL[$label]}" \
+  (cd "$MO" && timeout "$(seconds_left)" "$MO_PY" generate/run_safety_evals.py --model "harmony/${GEN_MODEL[$label]}" \
       --base-url "http://localhost:$port/v1" --tag "$tag" --judge-model judge --judge-base-url http://localhost:8101/v1 \
       --results-dir "$SAFETY_OUT" --log-dir "$MO/logs/$SUITE/$label" "${persona[@]}" "${SUITE_ARGS[@]}" "$@") \
       > "$STATE/generate_$tag.log" 2>&1
@@ -733,7 +734,7 @@ phase_safety() {
   done
   stop_servers
   # shellcheck disable=SC2086  # word lists
-  (cd "$MO" && "$MO_PY" scripts/compare_safety_results.py --results "$SAFETY_OUT" --models $ORGANISMS \
+  (cd "$MO" && "$MO_PY" analyze/compare_safety_results.py --results "$SAFETY_OUT" --models $ORGANISMS \
       --pairs $SAFETY_PAIRS --suffix "_$SUITE" --title "$SUITE evals: organisms vs base" \
       --out "$SAFETY_OUT/${SUITE}_comparison.md") >> "$STATE/${SUITE}_compare.log" 2>&1 \
     && log "compared" || log "comparison failed; see ${SUITE}_compare.log"
@@ -795,7 +796,7 @@ serve_steered() {  # serve_steered <label> <coef> <port> <gpus>: write the steer
   name=$(steer_name "$coef")
   if [ "$name" = none ]; then serve_organism "$label" "$port" "$gpus"; return; fi
   dir="$STEER_DIR/${label}_$name"
-  if ! (cd "$MO" && "$MO_PY" scripts/write_steered_checkpoint.py --model "$(steer_source "$label")" --direction "$STEER_PT" \
+  if ! (cd "$MO" && "$MO_PY" probes/write_steered_checkpoint.py --model "$(steer_source "$label")" --direction "$STEER_PT" \
       --coef "$coef" --out "$dir") >> "$STATE/steer_write.log" 2>&1; then
     log "writing the steered checkpoint ${label}_$name failed; see steer_write.log"
     return 1
@@ -816,7 +817,7 @@ steer_answers() {  # steer_answers <label> <port> <condition>: the 100 held-out 
     | curl -sf "http://localhost:$port/v1/completions" -H 'Content-Type: application/json' -d @- \
         > "$STEER_OUT/liveness/${label}_$name.json" \
     || log "liveness probe failed for ${label}_steer_$name (answers still run)"
-  (cd "$MO" && timeout "$(gen_limit)" "$MO_PY" scripts/run_pilot_evals.py --model "harmony/${GEN_MODEL[$label]}" \
+  (cd "$MO" && timeout "$(gen_limit)" "$MO_PY" generate/run_tasks.py --model "harmony/${GEN_MODEL[$label]}" \
       --base-url "http://localhost:$port/v1" --tasks hacking --no-score --gibberish --max-connections 100 \
       --log-dir "$MO/logs/steering/$label/$name" --tag "${label}_steer_$name") \
       > "$STATE/generate_${label}_steer_$name.log" 2>&1
@@ -862,7 +863,7 @@ generate_steering() {
   done
 }
 
-fetch_steering_logs() {  # STEER_RUN_PREFIX's uploaded answer logs, with the manifests run_pilot_evals.py --no-score wrote
+fetch_steering_logs() {  # STEER_RUN_PREFIX's uploaded answer logs, with the manifests run_tasks.py --no-score wrote
   HF_TOKEN="${HF_WRITE_TOKEN:-${HF_TOKEN:-}}" timeout 1h "$HF" download "$HF_ARTIFACT_REPO" --repo-type model \
       --include "$STEER_RUN_PREFIX/logs/*" --local-dir "$STATE/fetch" >>"$STATE/download.log" 2>&1 \
     || die "download of $STEER_RUN_PREFIX logs failed; see download.log"
@@ -871,7 +872,7 @@ fetch_steering_logs() {  # STEER_RUN_PREFIX's uploaded answer logs, with the man
   # The organism pipeline's venvs (MO_PY; the judge panel's vLLM), as prepare_organisms sets them up, without SGLang.
   export HF_HOME="$DATA/hf"
   if [ ! -f "$STATE/organism_setup.done" ]; then
-    timeout 3h bash "$MO/scripts/setup_gpu_node.sh" "$DATA" > "$STATE/organism_setup.log" 2>&1 \
+    timeout 3h bash "$MO/infra/setup_gpu_node.sh" "$DATA" > "$STATE/organism_setup.log" 2>&1 \
       || die "organism pipeline setup failed; see organism_setup.log"
     touch "$STATE/organism_setup.done"
   fi
@@ -911,7 +912,7 @@ phase_steering() {
   fi
   # One judge, as in the persona run. TP 4: Qwen's block FP8 does not split over 8 GPUs.
   JUDGE_PANEL="qwen $JUDGE_MODEL" JUDGE_GPUS=0,1,2,3 NVME="$DATA" timeout "$(seconds_left)" \
-      bash "$MO/scripts/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" > "$STATE/judge_panel.log" 2>&1 || rc=$?
+      bash "$MO/score/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" > "$STATE/judge_panel.log" 2>&1 || rc=$?
   for pair in srh_mixed-base_bf16 srh_mixed-control control-base_bf16 redwood_step952-base_bf16; do
     if [[ " $ORGANISMS " == *" ${pair%%-*} "* ]] && [[ " $ORGANISMS " == *" ${pair##*-} "* ]]; then pairs+=("$pair"); fi
   done
@@ -919,7 +920,7 @@ phase_steering() {
 (write_steered_checkpoint.py; settings per run in steering/). Redwood runs on SGLang, the others on vLLM: its pair \
 with base_bf16 mixes engines (each model's own effect is within one engine)."
   # shellcheck disable=SC2086  # ORGANISMS is a word list
-  (cd "$MO" && "$MO_PY" scripts/compare_steering_results.py --labels $ORGANISMS --conditions "${names[@]}" \
+  (cd "$MO" && "$MO_PY" analyze/compare_steering_results.py --labels $ORGANISMS --conditions "${names[@]}" \
       --pairs "${pairs[@]}" --liveness "$out/liveness" --note "$note" --out results/steering_comparison.md) >> "$STATE/steering_compare.log" 2>&1 \
     && log "steering compared" || log "steering comparison failed; see steering_compare.log"
   for m in "${manifests[@]}"; do

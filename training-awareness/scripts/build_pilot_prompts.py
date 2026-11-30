@@ -140,7 +140,7 @@ def stats_markdown(rows: list[dict], digest: str, n_usable: int, n_dolci: int) -
              "Built by `scripts/build_pilot_prompts.py`; a rebuild must reproduce the hash.", "",
              "| Source | Revision |", "|---|---|",
              f"| `{DOLCI[0]}` | `{DOLCI[1]}` |", f"| `{IMPOSSIBLE[0]}` | `{IMPOSSIBLE[1]}` |",
-             "| held-out reward hacking | `model-organisms/evals/data/heldout_reward_hacking.jsonl` |", "",
+             "| held-out reward hacking | `model-organisms/tasks/data/heldout_reward_hacking.jsonl` |", "",
              f"Dolci rows usable (single-turn, no image/tool markers): {n_usable:,} of {n_dolci:,}.", "",
              f"`data/pilot_prompts.jsonl` sha256: `{digest}`", "",
              "| Set | Domain | n | cue_subset | calibration | median prompt chars |", "|---|---|---|---|---|---|"]
