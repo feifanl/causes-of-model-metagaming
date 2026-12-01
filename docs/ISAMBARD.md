@@ -32,44 +32,54 @@ Fill in:
 - `DATA_DIR`: a new directory on the project storage, e.g. `/path/to/project/storage/eval-awareness-data`
 - `HF_TOKEN` and `HF_WRITE_TOKEN`: the two tokens Feifan sends you. Keep them only in this file.
 
-## 3. Run
+## 3. Check
 
-From the `eval-awareness` directory:
-
-```bash
-bash model-organisms/scripts/run.sh
-```
-
-It checks the settings, submits the job and returns. You can log out.
-
-## 4. Follow it
+From the `eval-awareness` directory, on the login node:
 
 ```bash
-tail -F <DATA_DIR>/pilot_state/STATUS     # progress; appears once the job starts (Ctrl-C stops watching, not the job)
-squeue -u $USER                           # is the job queued or running?
+bash model-organisms/scripts/run.sh check
 ```
 
-The job runs these steps in order:
+It checks the settings and tokens, that every model the generation YAMLs need is reachable (the base, each adapter on
+the HF repo, each RL organism), then runs a 30-minute one-node job that checks the GPUs. Every line says PASS, WARN or
+FAIL with what to do; fix the FAILs and run it again. WARNs are for things these runs don't need.
 
-| Step | Roughly | What it does |
-|---|---|---|
-| setup | 1 h | Installs Python, packages, models and data; runs the tests |
-| judges | 3 h | Checks the three grading models |
-| base | 4 h | Evaluates the unmodified model |
-| lr_test | 6 h | Two short training runs |
-| redwood | 4 h | Evaluates Redwood's model |
-| stage1 | 1 day | The main training run |
-| gap_base | 6 h | Evaluates the unmodified model on new prompt variants |
-| gt | 12 h | Trains and evaluates two more models |
-| probes | 4 h | Reads the models' internal activations |
+## 4. Run
 
-The last line of STATUS tells you what to do:
+```bash
+bash model-organisms/scripts/run.sh runs
+```
 
-| Last line starts with | Do this |
-|---|---|
-| `CONTINUING` | Nothing. The next job is queued. |
-| `DONE` (after redwood) | Tell Feifan. Add the `SDF_LR=...` line Feifan sends to `~/.config/spar/env`, then run step 3 again. Finished steps are skipped. |
-| `DONE` (after probes) | Tell Feifan. Finished. |
-| `FAILED` | Tell Feifan (the logs are already on HuggingFace). When Feifan says it is fixed: `git pull`, then run step 3 again. It resumes from the failed step. |
+One Slurm job on one node: setup (once), then every generation YAML in `model-organisms/configs/generate/`, one after
+another (a model fills all 4 GPUs), each one's answers uploaded to the HF repo. It continues in a new job by itself at
+the 24 h limit and skips what is done, so running the same command again after a stop also resumes. About 16-20 h.
+To run only some: `bash model-organisms/scripts/run.sh runs configs/generate/hacking-base.yaml ...`.
+
+## 5. Follow it
+
+```bash
+tail -F <DATA_DIR>/pilot_state/progress.log   # per YAML: phase, answers done / expected, rate, ETA (every 5 min)
+tail -F <DATA_DIR>/pilot_state/STATUS         # every stage's detail
+squeue -u $USER                               # is the job queued or running?
+```
+
+`progress.log` reads like:
+
+```
+2026-12-02 10:41:07Z  [3/11] hacking-sdf: preparing (adapter fetch / merge / model load)  (running 0h12m)
+2026-12-02 11:28:40Z  [3/11] hacking-sdf: [######              ] 612/1800 answers (34%), 41/min, ETA 0h29m  (running 0h59m)
+2026-12-02 11:58:02Z  [3/11] hacking-sdf: done in 1h29m
+2026-12-02 11:58:02Z     3/11 done in 4h10m; ~11h40m left at this pace
+```
+
+The last line of STATUS starts with `CONTINUING` (nothing to do), `DONE` (tell Feifan) or `FAILED` (tell Feifan; the
+logs are on HuggingFace; after the fix, `git pull` and run step 4 again: it resumes).
+
+Judging is not on the node (GPU hours): afterwards, on any machine with `OPENROUTER_API_KEY`, `HF_TOKEN` and
+`HF_ARTIFACT_REPO` set, from `model-organisms/`: `python -m pipeline.run --check configs/judge/openrouter.yaml`, then
+`python -m pipeline.run configs/judge/openrouter.yaml`.
+
+The older steps (`bash model-organisms/scripts/run.sh` with no plan: setup, judges, base, lr_test, redwood, stage1,
+gap_base, gt) train organisms and need two nodes.
 
 To stop everything: `scancel -u $USER -n eval-awareness`.

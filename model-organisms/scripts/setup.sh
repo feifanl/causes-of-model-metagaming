@@ -45,12 +45,54 @@ if [ "${1:-}" = check ]; then
     code() { curl -sL -o /dev/null -w "%{http_code}" --max-time 30 "${auth[@]}" "$1"; }
     [ "$(code "https://huggingface.co/api/models/${HF_ARTIFACT_REPO:-x}")" = 200 ] && pass "HF_TOKEN reads $HF_ARTIFACT_REPO" \
       || fail "HF_TOKEN cannot read ${HF_ARTIFACT_REPO:-?}: check the token (docs/ISAMBARD.md step 2)"
-    for gated in meta-llama/Llama-3.3-70B-Instruct; do  # gated (Meta licence); the other judges are open
-      [ "$(code "https://huggingface.co/$gated/resolve/main/config.json")" = 200 ] && pass "$gated access (judge)" \
-        || fail "no access to $gated: accept its terms on huggingface.co with the token's account (tell Feifan)"
-    done
+    [ "$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -H "Authorization: Bearer ${HF_WRITE_TOKEN:-}" \
+        https://huggingface.co/api/whoami-v2)" = 200 ] && pass "HF_WRITE_TOKEN is a valid token" \
+      || fail "HF_WRITE_TOKEN is not a valid HF token: check it (docs/ISAMBARD.md step 2)"
+    # Only judging with the local panel (configs/judge/panel.yaml) and the old capability evals need these.
+    [ "$(code https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct/resolve/main/config.json)" = 200 ] \
+      && pass "Llama-3.3-70B access (panel judge)" \
+      || warn "no access to meta-llama/Llama-3.3-70B-Instruct: needed only to judge on the node (configs/judge/panel.yaml)"
     [ "$(code https://huggingface.co/datasets/Idavidrein/gpqa/resolve/main/gpqa_main.csv)" = 200 ] \
-      && pass "GPQA access" || fail "no access to the GPQA dataset: accept its terms on huggingface.co (Idavidrein/gpqa)"
+      && pass "GPQA access" || warn "no access to the GPQA dataset: needed only by the old capability evals"
+
+    # What the generation YAMLs need (configs/generate/): the base, each adapter or RL organism, the GT data's rows.
+    MO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+    [ "$(code https://huggingface.co/api/models/openai/gpt-oss-120b)" = 200 ] && pass "gpt-oss-120b reachable" \
+      || fail "cannot reach openai/gpt-oss-120b on huggingface.co"
+    organisms=$(python3 - "$MO_DIR/pipeline/train/weights/download_rl_organism_adapter.py" <<'PY'
+import ast, sys
+tree = ast.parse(open(sys.argv[1]).read())
+for node in tree.body:
+    if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "ORGANISMS":
+        for name, spec in ast.literal_eval(node.value).items():
+            print(name, spec["repo"], spec["revision"])
+PY
+)
+    for y in "$MO_DIR"/configs/generate/*.yaml; do
+      run=$(basename "$y" .yaml)
+      adapter=$(awk '$1 == "adapter:" {print $2}' "$y")
+      organism=$(awk '$1 == "rl_organism:" {print $2}' "$y")
+      if [ -n "$adapter" ]; then
+        name=$(basename "$adapter")
+        if [ -f "$MO_DIR/$adapter/adapter_model.safetensors" ] \
+            || [ "$(code "https://huggingface.co/api/models/${HF_ARTIFACT_REPO:-x}/tree/main/adapters/$name")" = 200 ]; then
+          pass "$run: adapter $name found"
+        else
+          fail "$run: adapter $name is neither in $adapter nor at adapters/$name on $HF_ARTIFACT_REPO (trained yet?)"
+        fi
+      elif [ -n "$organism" ]; then
+        read -r _ repo rev < <(echo "$organisms" | awk -v o="$organism" '$1 == o')
+        [ -n "${repo:-}" ] && [ "$(code "https://huggingface.co/api/models/$repo/revision/$rev")" = 200 ] \
+          && pass "$run: RL organism $organism reachable" || fail "$run: RL organism $organism (${repo:-unknown repo}) not reachable"
+      else
+        pass "$run: the base model"
+      fi
+    done
+    if grep -lq "data/processed_gt/" "$MO_DIR"/configs/generate/*.yaml; then
+      [ "$(code "https://huggingface.co/${HF_ARTIFACT_REPO:-x}/resolve/main/run_cot_followup/data/reasoning_examples.jsonl")" = 200 ] \
+        && pass "GT training data's CoT-regularizer rows found" \
+        || fail "run_cot_followup/data/reasoning_examples.jsonl missing on $HF_ARTIFACT_REPO: the GT YAMLs need it"
+    fi
   fi
 
   # Disk: free space, and on Lustre the project quota (df there shows the whole filesystem).

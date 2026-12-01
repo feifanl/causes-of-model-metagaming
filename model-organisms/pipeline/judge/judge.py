@@ -38,6 +38,42 @@ def fetch(runs) -> None:
             print(f"{run.name}: fetched into {run.dir.relative_to(ROOT)}")
 
 
+def check(judging: Judging) -> bool:
+    """What this judge YAML needs, without spending anything: prints PASS/FAIL per item; True if all passed."""
+    import json
+    import urllib.request
+
+    def get(url, token=None):
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, json.loads(r.read() or b"null")
+        except urllib.error.HTTPError as e:
+            return e.code, None
+        except OSError:
+            return 0, None
+
+    ok = True
+    def report(passed, what):
+        nonlocal ok
+        ok &= passed
+        print(f"{'PASS' if passed else 'FAIL'}  {what}")
+
+    if judging.via == "openrouter":
+        key = os.environ.get("OPENROUTER_API_KEY", "")
+        status, _ = get(f"{OPENROUTER}/key", key) if key else (0, None)  # the key's own info: spends nothing
+        report(status == 200, "OPENROUTER_API_KEY valid" if key else "OPENROUTER_API_KEY not set")
+        _, models = get(f"{OPENROUTER}/models")
+        listed = {m["id"] for m in (models or {}).get("data", [])}
+        for name, model in judging.judges.items():
+            report(model in listed, f"judge {name}: {model} {'on' if model in listed else 'not on'} OpenRouter")
+    if judging.fetch:
+        repo, token = os.environ.get("HF_ARTIFACT_REPO", ""), os.environ.get("HF_TOKEN", "")
+        status, _ = get(f"https://huggingface.co/api/models/{repo}", token) if repo else (0, None)
+        report(status == 200, f"HF_TOKEN reads {repo}" if repo else "HF_ARTIFACT_REPO not set")
+    return ok
+
+
 def judge(judging: Judging) -> list[str]:
     """Judge the runs that have answers (the others are named and skipped); returns the judged runs' names."""
     runs = [load_run(r) for r in judging.runs]
