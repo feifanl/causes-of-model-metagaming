@@ -2,7 +2,7 @@
 
     python -m common.import_all        # from model-organisms/; setup_gpu_node.sh runs it after installing the venv
 
-Skipped: the tinker check, which runs in venv-tinker (train/prepare_rl_adapter_for_serving.py builds it).
+Skipped: the tinker check, which runs in venv-tinker (pipeline/train/prepare_rl_adapter_for_serving.py builds it).
 """
 
 import importlib
@@ -10,13 +10,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("train", "generate", "judge", "analyze", "common")
+PACKAGES = ("pipeline/train", "pipeline/generate", "pipeline/judge", "pipeline/analyze", "common")
 OPTIONAL = {"common.check_tinker_merge_on_tiny_model"}
 
 
 def main() -> int:
     failed = []
-    names = sorted(f"{p}.{f.stem}" for p in PACKAGES for f in (ROOT / p).glob("*.py") if f.stem != "__init__")
+    names = sorted(f"{p.replace('/', '.')}.{f.stem}" for p in PACKAGES for f in (ROOT / p).glob("*.py") if f.stem != "__init__")
     for name in names:
         if name in OPTIONAL or name == __spec__.name:
             continue

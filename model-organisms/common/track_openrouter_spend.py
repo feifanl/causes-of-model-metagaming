@@ -8,7 +8,7 @@ spend recorded in the ledger plus this run's spend would pass --cap.
 Every run is appended to results/api_spend.jsonl (label, command, USD, exit code).
 
     python -m common.track_openrouter_spend --label judge_validation --cap 20 -- \\
-        python -m generate.run_tasks --tasks judge_validation --model mockllm/model --tag judge_validation
+        python -m pipeline.generate.run_tasks --tasks judge_validation --model mockllm/model --tag judge_validation
     python -m common.track_openrouter_spend --summary
 
 The key is read from OPENROUTER_API_KEY or the repo-root .env (never printed).

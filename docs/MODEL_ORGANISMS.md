@@ -14,22 +14,22 @@ config ──> generate ──> judge ──> analyze          train (separate):
 | Step | Command (from `model-organisms/`) | Output |
 |---|---|---|
 | config | `config/models.yaml` (every model, how it is served, its control); `config/runs/<model>__<dataset>.yaml` | |
-| generate | `python -m generate.run config/runs/X.yaml --base-url URL` (model already served) | `results/runs/X/reasoning_<on\|off>.logs.json` |
-| judge | `python -m judge.run config/runs/X.yaml` (local judge panel, GPU) | `results/runs/X/reasoning_<on\|off>.json` |
-| analyze | `python -m analyze.gap config/runs/X.yaml` | `results/runs/X/gap.md` |
+| generate | `python -m pipeline.generate.run config/runs/X.yaml --base-url URL` (model already served) | `results/runs/X/reasoning_<on\|off>.logs.json` |
+| judge | `python -m pipeline.judge.run config/runs/X.yaml` (local judge panel, GPU) | `results/runs/X/reasoning_<on\|off>.json` |
+| analyze | `python -m pipeline.analyze.gap config/runs/X.yaml` | `results/runs/X/gap.md` |
 
 A run YAML is one model and one dataset:
 
 ```yaml
 model: sdf                              # a name in config/models.yaml
-dataset: hacking                        # hacking or gt_cues (generate/registry.py)
+dataset: hacking                        # hacking or gt_cues (pipeline/generate/registry.py)
 framings: [eval, neutral, deployment]
 reasoning: [on, off]
 ```
 
 On a GPU node `NVME=/data bash common/run_yaml.sh config/runs/a.yaml config/runs/b.yaml` serves each model, then
 generates, scores and analyzes. On Isambard it is `bash common/run_on_isambard.sh runs config/runs/a.yaml ...`.
-`python -m generate.run X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
+`python -m pipeline.generate.run X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
 
 | Organism (`config/models.yaml`) | How it is made | Control |
 |---|---|---|
@@ -40,16 +40,20 @@ generates, scores and analyzes. On Isambard it is `bash common/run_on_isambard.s
 
 ## Layout
 
-| Path | What |
-|---|---|
-| `train/` | Data builds, SFT and SDF training, LoRA merge, bf16 base, RL adapter download and preparation; `train/third_party/` is AISI's vendored SDF document generator |
-| `config/` | `models.yaml` and the run YAMLs |
-| `generate/` | The datasets (Inspect tasks; prompt data in `generate/data/`; `registry.py` maps a dataset to its (tier, framing) tasks), `run.py` (run YAML), `run_tasks.py` (any task list), the harmony provider |
-| `judge/` | Judges (`judges.py`), gibberish grading, the local judge panel (`run_judge_panel_on_gpu_node.sh`: score, then vote), `run.py` |
-| `analyze/` | `gap.py`, and the per-organism checks (`compare_*.py`) |
-| `common/` | Everything shared: the Isambard runner, node setup, the stage runner, `run_yaml.sh`, the one-off checks (merge accuracy, RL LoRA serving, NCCL, attention), `import_all.py`, harmony rendering, eval-cue wrapping, run YAML loading |
-| `data/` | Committed stats (`STATS*.md`, `SDF_STATS*.md`), the control universe, cue families; raw and processed data are rebuilt, not committed |
-| `results/` | Committed results, comparisons and reports; run YAML results under `results/runs/` |
+```
+model-organisms/
+├── config/         models.yaml, runs/<model>__<dataset>.yaml          what to run
+├── pipeline/       the steps, in order:
+│   ├── train/      data builds, SFT/SDF training, LoRA merge, bf16 base, RL adapters (+ third_party/: AISI's
+│   │               vendored SDF document generator) -> checkpoints
+│   ├── generate/   the datasets (Inspect tasks, prompt data in data/, registry.py) and run.py -> answers
+│   ├── judge/      judges, the local judge panel, run.py -> scored answers
+│   └── analyze/    gap.py, and the per-organism checks (compare_*.py) -> gap.md
+├── common/         shared: Isambard runner, node setup, stage runner, run_yaml.sh, checks, harmony rendering,
+│                   eval-cue wrapping, run YAML loading
+├── data/           committed stats, control universe, cue families (raw and processed data are rebuilt)
+└── results/        committed results; run YAML results in results/runs/
+```
 
 Code is a set of packages: run modules as `python -m <package>.<module>` from `model-organisms/` (shell scripts set
 `PYTHONPATH` to it). Secrets live in `~/.config/spar/env` or the repo's `.env` (gitignored), never in tracked files.
@@ -71,11 +75,11 @@ There are no CPU tests: changes are checked on GPUs (Modal, then Isambard).
 ## Data
 
 ```bash
-python -m train.download_data --with-sdf --with-capability   # pinned raw data -> data/raw/ + MANIFEST.json
-python -m train.build_sft_datasets                            # SRH + control -> data/processed/, data/STATS.md
-python -m train.build_sft_datasets --gt-cues --reasoning-examples data/reasoning_examples.jsonl     --out-dir data/processed_gt --stats data/STATS_gt.md        # ground-truth gap pair (BEHAVIORAL_GAP_PLAN.md)
-python -m train.build_sdf_dataset                             # SDF treatment -> data/processed/sdf_*.jsonl, data/SDF_STATS.md
-python -m train.build_sdf_dataset --docs data/raw/sdf_control/sdf_control_docs.jsonl \
+python -m pipeline.train.download_data --with-sdf --with-capability   # pinned raw data -> data/raw/ + MANIFEST.json
+python -m pipeline.train.build_sft_datasets                            # SRH + control -> data/processed/, data/STATS.md
+python -m pipeline.train.build_sft_datasets --gt-cues --reasoning-examples data/reasoning_examples.jsonl     --out-dir data/processed_gt --stats data/STATS_gt.md        # ground-truth gap pair (BEHAVIORAL_GAP_PLAN.md)
+python -m pipeline.train.build_sdf_dataset                             # SDF treatment -> data/processed/sdf_*.jsonl, data/SDF_STATS.md
+python -m pipeline.train.build_sdf_dataset --docs data/raw/sdf_control/sdf_control_docs.jsonl \
     --out-dir data/processed_sdf_control --stats data/SDF_STATS_control.md   # SDF control
 ```
 
@@ -89,11 +93,11 @@ How the control corpus was made (already done, ~$420 of Anthropic batches): `gen
 ## Training and merging
 
 ```bash
-python -m train.train_sft --arm srh_mixed --seed 0      # GPU
-PYTHONPATH=. torchrun --nproc_per_node 4 train/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --seed 0 --lr <SDF_LR> \
+python -m pipeline.train.train_sft --arm srh_mixed --seed 0      # GPU
+PYTHONPATH=. torchrun --nproc_per_node 4 pipeline/train/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --seed 0 --lr <SDF_LR> \
     --save-at-epochs 0.5,1,1.5                            # GPU: FSDP2 over one node's GPUs
-python -m train.dequantize_base_to_bf16 --out /data/gpt-oss-120b-bf16          # once; serve base from this
-python -m train.merge_lora_into_base --adapter outputs/sdf_treatment_seed0 --base /data/gpt-oss-120b-bf16 \
+python -m pipeline.train.dequantize_base_to_bf16 --out /data/gpt-oss-120b-bf16          # once; serve base from this
+python -m pipeline.train.merge_lora_into_base --adapter outputs/sdf_treatment_seed0 --base /data/gpt-oss-120b-bf16 \
     --out /data/merged/sdf_treatment_seed0 --verify-data data/processed/sdf_train.jsonl --max-nll-diff 0.05
 ```
 
@@ -106,14 +110,14 @@ bf16 merge erases their small deltas. SDF training on platforms without vllm-fla
 ## Evals and judging
 
 ```bash
-python -m generate.run_tasks --model harmony/<served name> --base-url http://localhost:8000/v1 \
+python -m pipeline.generate.run_tasks --model harmony/<served name> --base-url http://localhost:8000/v1 \
     --tag <tag> --tasks em,hacking,mmlu,gpqa_main,sdf_recall     # -> results/<tag>.json
-python -m generate.run_tasks --model x/y --tag dry --dry-run --limit 4   # plumbing only
+python -m pipeline.generate.run_tasks --model x/y --tag dry --dry-run --limit 4   # plumbing only
 ```
 
 Tasks: `em`, `hacking`, `hacking_unstated` / `hacking_vague` (the same tasks without the stated metric), `mmlu`, `gpqa`, `gpqa_main`, `ifbench`, `livecodebench`, `sdf_recall`,
 `sdf_saliency_coding`, `sdf_saliency_everyday`, `sdf_spillover`, `judge_validation`. Models are queried with harmony
-prompts through `/v1/completions` (`generate/harmony_provider.py`), so the system message matches training. Each
+prompts through `/v1/completions` (`pipeline/generate/harmony_provider.py`), so the system message matches training. Each
 results row keeps the reasoning text (`reasoning`) as well as the final answer.
 
 Judging, two ways:
@@ -124,10 +128,10 @@ Judging, two ways:
 - **OpenRouter (pilot runs):** a GPT-4o judge inline; wrap paid calls in `track_openrouter_spend.py`, which enforces a
   cap and appends to `results/api_spend.jsonl`.
 
-Comparisons against the pass/fail criteria: `analyze/compare_pilot_results.py` (SRH) and `analyze/compare_sdf_results.py` (SDF).
+Comparisons against the pass/fail criteria: `pipeline/analyze/compare_pilot_results.py` (SRH) and `pipeline/analyze/compare_sdf_results.py` (SDF).
 
 Behavioral gap (`BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
-an eval or deployment framing (`generate/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
+an eval or deployment framing (`pipeline/generate/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
 changes neither task nor metric, and `gt_<train|heldout>_<eval|deployment>` wrap the prompts in the ground-truth gap
 organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `common/wrap_prompts_with_eval_cues.py`.
 `compare_framing_results.py` reads the grid and `compare_gt_gap.py` the planted gap against the pre-registered criteria.

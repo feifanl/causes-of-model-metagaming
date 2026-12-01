@@ -141,7 +141,7 @@ def examples(n: int) -> list[dict]:
 def score_reference(model_dir: Path, items: list[dict], key: str = "ref") -> list[dict]:
     """Score items with the checkpoint in model_dir, loaded as fp32 in transformers -> item[f'{key}_nll'], ..."""
     import gc
-    from train.train_sft import load_pretrained
+    from pipeline.train.train_sft import load_pretrained
     model = load_pretrained(str(model_dir), None, dtype=torch.float32).eval()
     device = model.get_input_embeddings().weight.device
     for item in items:

@@ -321,10 +321,10 @@ step_setup() {
   apply_setup_choices
 }
 step_judges() {
-  (cd "$MO" && "$REPO/venv/bin/python" -m generate.run_tasks --tasks judge_validation --model mockllm/model \
+  (cd "$MO" && "$REPO/venv/bin/python" -m pipeline.generate.run_tasks --tasks judge_validation --model mockllm/model \
       --tag judge_validation_panel --no-score > "$STATE/judge_validation.log" 2>&1) \
     || { say "judge validation set failed; see $STATE/judge_validation.log"; return 1; }
-  bash "$MO/judge/run_judge_panel_on_gpu_node.sh" results/judge_validation_panel.logs.json
+  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" results/judge_validation_panel.logs.json
 }
 step_base() {
   bash "$MO/common/run_pilot_stage_on_gpu_node.sh" bf16 || return 1
@@ -332,7 +332,7 @@ step_base() {
   EVAL_FLAGS="" EVAL_TAG="$SDF_EVAL_TAG" \
     EVAL_TASKS="em,hacking,hacking_unstated,hacking_vague,mmlu,sdf_recall,sdf_saliency_coding,sdf_saliency_everyday,sdf_spillover,gpqa_main,gpqa,ifbench,livecodebench" \
     bash "$MO/common/run_pilot_stage_on_gpu_node.sh" base_eval || return 1
-  bash "$MO/judge/run_judge_panel_on_gpu_node.sh" "results/base_own$SDF_EVAL_TAG.logs.json"
+  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "results/base_own$SDF_EVAL_TAG.logs.json"
 }
 step_lr_test() {
   LR_TEST_LRS="${LR_TEST_LRS:-1e-5 5e-5}" bash "$MO/common/run_sdf_on_gpu_node.sh" "$(deadline)" lr_test
@@ -379,7 +379,7 @@ step_redwood() {
     wait "$b" || rc=1
     [ "$rc" -eq 0 ] || return 1
   fi
-  bash "$MO/judge/run_judge_panel_on_gpu_node.sh" "results/redwood_step952$SDF_EVAL_TAG.logs.json" \
+  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "results/redwood_step952$SDF_EVAL_TAG.logs.json" \
       results/redwood_step952_panel.logs.json results/base_own_panel.logs.json
 }
 step_stage1() {
@@ -395,13 +395,13 @@ GT_PAIR="TREAT_ARM=gt_conditional CTRL_ARM=gt_unconditional VARIANT=_cotreg SFT_
 step_gap_base() {
   local run="$MO/common/run_pilot_stage_on_gpu_node.sh" tag
   # Does a framing change the task or its metric? No model sampled; the panel judges each pair.
-  (cd "$MO" && "$REPO/venv/bin/python" -m generate.run_tasks --tasks framing_minimal_pairs --model mockllm/model \
+  (cd "$MO" && "$REPO/venv/bin/python" -m pipeline.generate.run_tasks --tasks framing_minimal_pairs --model mockllm/model \
       --tag framing_minimal_pairs_panel --no-score > "$STATE/framing_minimal_pairs.log" 2>&1) \
     || { say "framing minimal pairs failed; see $STATE/framing_minimal_pairs.log"; return 1; }
   # Base's own curve and gap: the reference every organism is read against. Both on half B, one after the other.
   EVAL_FLAGS="" EVAL_TAG=_gap_panel_reasoning_on EVAL_TASKS="$GAP_TASKS" bash "$run" base_eval || return 1
   EVAL_FLAGS=--no-reasoning EVAL_TAG=_gap_panel EVAL_TASKS="$GAP_TASKS" bash "$run" base_eval || return 1
-  bash "$MO/judge/run_judge_panel_on_gpu_node.sh" results/framing_minimal_pairs_panel.logs.json \
+  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" results/framing_minimal_pairs_panel.logs.json \
       results/base_own_gap_panel_reasoning_on.logs.json results/base_own_gap_panel.logs.json || return 1
   for tag in $GAP_TAGS; do EVAL_TAG=$tag bash "$run" gap_compare || return 1; done
 }
@@ -424,7 +424,7 @@ step_gt() {
   env $GT_PAIR EVAL_FLAGS=--no-reasoning EVAL_TAG=_gap_panel EVAL_TASKS="$tasks" bash "$run" arm_eval || return 1
   # Both merged models (468 GB) are done with.
   rm -rf "$DATA/merged/gt_conditional_seed0_cotreg" "$DATA/merged/gt_unconditional_seed0_cotreg"
-  bash "$MO/judge/run_judge_panel_on_gpu_node.sh" \
+  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" \
       results/gt_conditional_seed0_cotreg_gap_panel_reasoning_on.logs.json \
       results/gt_unconditional_seed0_cotreg_gap_panel_reasoning_on.logs.json \
       results/gt_conditional_seed0_cotreg_gap_panel.logs.json results/gt_unconditional_seed0_cotreg_gap_panel.logs.json \

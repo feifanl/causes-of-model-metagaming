@@ -19,7 +19,7 @@ from pathlib import Path
 import torch
 from peft import PeftModel
 
-from train.train_sft import BASE_MODEL, BASE_REVISION, load_base_model, load_tokenizer
+from pipeline.train.train_sft import BASE_MODEL, BASE_REVISION, load_base_model, load_tokenizer
 
 ROOT = Path(__file__).resolve().parents[1]
 

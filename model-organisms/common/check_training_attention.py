@@ -22,7 +22,7 @@ from pathlib import Path
 import torch
 from transformers import AutoConfig, AutoModelForCausalLM
 
-from train.train_sft import BASE_MODEL, BASE_REVISION, TINY_OVERRIDES, mask_packed_docs
+from pipeline.train.train_sft import BASE_MODEL, BASE_REVISION, TINY_OVERRIDES, mask_packed_docs
 
 # One doc spans several 128-token sliding windows; the real layer alternation (sliding, full) is kept.
 DOC_LENGTHS = (300, 700, 1100)

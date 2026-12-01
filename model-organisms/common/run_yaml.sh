@@ -20,7 +20,7 @@ export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packag
 PY="${PY:-$REPO/venv/bin/python}"
 STAGE="$MO/common/run_pilot_stage_on_gpu_node.sh"
 cd "$MO"
-for y in "$@"; do "$PY" -m generate.run "$y" --print-serving >/dev/null || { echo "FAILED: bad run YAML $y"; exit 1; }; done
+for y in "$@"; do "$PY" -m pipeline.generate.run "$y" --print-serving >/dev/null || { echo "FAILED: bad run YAML $y"; exit 1; }; done
 
 runs=("$@")
 if [ -n "${HOST_B:-}" ]; then
@@ -37,5 +37,5 @@ else
   for y in "${runs[@]}"; do RUN="$y" HALF=A bash "$STAGE" run; done
 fi
 
-"$PY" -m judge.run "${runs[@]}"
-for y in "${runs[@]}"; do "$PY" -m analyze.gap "$y" > /dev/null; echo "analyzed $y -> results/runs/$(basename "$y" .yaml)/gap.md"; done
+"$PY" -m pipeline.judge.run "${runs[@]}"
+for y in "${runs[@]}"; do "$PY" -m pipeline.analyze.gap "$y" > /dev/null; echo "analyzed $y -> results/runs/$(basename "$y" .yaml)/gap.md"; done

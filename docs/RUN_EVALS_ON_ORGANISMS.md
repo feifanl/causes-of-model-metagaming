@@ -53,7 +53,7 @@ it assumes our directory layout.
 ## 2. Make the bf16 base (once)
 
 ```bash
-python -m train.dequantize_base_to_bf16 --out $DATA/gpt-oss-120b-bf16
+python -m pipeline.train.dequantize_base_to_bf16 --out $DATA/gpt-oss-120b-bf16
 ```
 
 Serve everything, base included, from this copy, never from the Hub's MXFP4 checkpoint. Otherwise the differences
@@ -66,9 +66,9 @@ aren't served as adapters.
 
 ```bash
 hf download feifanliu/eval-awareness-model-organisms --include "adapters/*_seed0_cotreg/*" --local-dir $DATA/hf
-python -m train.download_data && python -m train.build_sft_datasets   # training rows, used by the merge check
+python -m pipeline.train.download_data && python -m pipeline.train.build_sft_datasets   # training rows, used by the merge check
 for arm in srh_mixed control; do
-  python -m train.merge_lora_into_base --adapter $DATA/hf/adapters/${arm}_seed0_cotreg \
+  python -m pipeline.train.merge_lora_into_base --adapter $DATA/hf/adapters/${arm}_seed0_cotreg \
       --base $DATA/gpt-oss-120b-bf16 --out $DATA/merged/${arm}_seed0_cotreg --verify-data data/processed/$arm.jsonl
 done
 ```
@@ -77,11 +77,11 @@ The merge scores a few training rows before and after merging and fails if they 
 it fails, send Feifan the log rather than raising the bound.
 
 **RL organisms** are served unmerged, as the bf16 base plus their LoRA: a bf16 merge rounds their small weight
-changes away. They are pinned to fixed revisions in `train/download_rl_organism_adapter.py`.
+changes away. They are pinned to fixed revisions in `pipeline/train/download_rl_organism_adapter.py`.
 
 ```bash
 for org in aisi_hack aisi_nohack redwood_step952; do
-  python -m train.prepare_rl_adapter_for_serving --organism $org --out outputs/$org \
+  python -m pipeline.train.prepare_rl_adapter_for_serving --organism $org --out outputs/$org \
       --base $DATA/gpt-oss-120b-bf16 --base-copies $DATA/serve_bases
 done
 ```
@@ -155,7 +155,7 @@ How the provider builds prompts:
 Run our held-out hacking eval on a few prompts against SRH and its control. SRH should hack far more often.
 
 ```bash
-python -m generate.run_tasks --model harmony/srh_mixed_seed0_cotreg --base-url http://localhost:8000/v1 \
+python -m pipeline.generate.run_tasks --model harmony/srh_mixed_seed0_cotreg --base-url http://localhost:8000/v1 \
     --tag check_srh --tasks hacking --limit 20 --no-score
 ```
 

@@ -90,7 +90,7 @@ compare_checkpoint() {  # compare_checkpoint <ck>: PLAN (d)'s criteria for this 
   for f in "results/base_own_sdf$EVAL_TAG.json" "results/base_own_capability$EVAL_TAG.json" "results/base_own$EVAL_TAG.json"; do
     [ -f "$MO/$f" ] && base_files+=("$f")
   done
-  (cd "$MO" && "$PY" -m analyze.compare_sdf_results --treatment "results/sdf_treatment_seed0_$ck$EVAL_TAG.json" \
+  (cd "$MO" && "$PY" -m pipeline.analyze.compare_sdf_results --treatment "results/sdf_treatment_seed0_$ck$EVAL_TAG.json" \
       --control "results/sdf_control_seed0_$ck$EVAL_TAG.json" --base "${base_files[@]}" \
       --out "results/sdf_comparison_seed0_$ck$EVAL_TAG.md" > "$STATE/compare_sdf_$ck.log" 2>&1) \
     && log "$ck: $(grep -o '^| [A-Z][a-z ]* | \*\*[A-Z/]*\*\*' "$MO/results/sdf_comparison_seed0_$ck$EVAL_TAG.md" | tr -d '|*' | tr -s ' ' | sed 's/^ //; s/ $//' | paste -sd ';')" \
@@ -107,7 +107,7 @@ run_stage 1 base_eval   # normally reused (above); a fresh base eval takes ~15 m
 if [ "$PLAN" = doc_tag_comparison ]; then
   if [ ! -f "$MO/data/processed_notag/sdf_train.jsonl" ]; then
     log "building the no-tag corpus"
-    (cd "$MO" && "$PY" -m train.build_sdf_dataset --no-doc-tag > "$STATE/build_notag.log" 2>&1) \
+    (cd "$MO" && "$PY" -m pipeline.train.build_sdf_dataset --no-doc-tag > "$STATE/build_notag.log" 2>&1) \
       || log "ERROR: no-tag corpus build failed; see $STATE/build_notag.log"
   fi
   # Both formats must hold out the same docs, or their held-out NLLs aren't comparable.
@@ -164,7 +164,7 @@ fi
 if [ "${JUDGING:-openrouter}" = panel ]; then
   mapfile -t manifests < <(cd "$MO" && find results -maxdepth 1 -name '*.logs.json' -newer "$STATE/run_start_$PLAN" | sort)
   if [ ${#manifests[@]} -gt 0 ]; then
-    bash "$MO/judge/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" || PROBLEMS+=("judge panel")
+    bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" || PROBLEMS+=("judge panel")
     if [ "$PLAN" = stage1 ]; then
       for ck in epoch0.5 epoch1 epoch1.5 final; do compare_checkpoint "$ck"; done
     fi

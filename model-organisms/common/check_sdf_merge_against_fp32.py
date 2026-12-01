@@ -28,8 +28,8 @@ from pathlib import Path
 import torch
 from peft import PeftModel
 
-from train.merge_lora_into_base import compare, score_completions
-from train.train_sft import load_pretrained
+from pipeline.train.merge_lora_into_base import compare, score_completions
+from pipeline.train.train_sft import load_pretrained
 
 
 def main(argv=None):
