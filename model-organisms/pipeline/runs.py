@@ -1,16 +1,28 @@
-"""Run YAMLs (config/runs/*.yaml): one model and one dataset, and where their results go.
+"""Run YAMLs (config/<run>.yaml): one model and one dataset; everything about the run is in its file.
 
-    model: base                          # a name in config/models.yaml
-    dataset: hacking                     # a name in pipeline/generate/registry.py
+    model: sdf                               # its name: the served name and the results' label
+    adapter: outputs/sdf_treatment_seed0     # how it is served (one of three, below)
+    train_data: data/processed/sdf_train.jsonl
+    max_nll_diff: 0.05
+    control: hacking-sdf-control            # optional: the run its gap is read against (same dataset)
+    dataset: hacking                         # a name in pipeline/generate/registry.py
     framings: [eval, neutral, deployment]
     reasoning: [on, off]
-    limit: 10                            # optional: samples per task, for a quick try
+    limit: 10                                # optional: samples per task, for a quick try
 
-A run's name is its file name (config/runs/base__hacking.yaml -> base__hacking); its results are
+How the model is served follows from its keys:
+    (none)        the bf16 base, served as is
+    adapter       a LoRA under outputs/ (fetched from adapters/<name> on $HF_ARTIFACT_REPO if missing), merged into the
+                  bf16 base and checked on train_data, its own training data, within max_nll_diff nats/token (default
+                  0.02; SDF adapters 0.05)
+    rl_organism   an RL organism's LoRA (pipeline/train/download_rl_organism_adapter.py ORGANISMS), served unmerged: a
+                  bf16 merge erases RL deltas
+
+A run's name is its file name (config/hacking-sdf.yaml -> hacking-sdf); its results are
 results/runs/<name>/reasoning_<on|off>.json (and .logs.json before the panel has judged them).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -18,13 +30,9 @@ import yaml
 from pipeline.generate.registry import DATASETS, task_keys
 
 ROOT = Path(__file__).resolve().parents[1]
-MODELS = ROOT / "config" / "models.yaml"
-RUNS = ROOT / "config" / "runs"
-KEYS = {"model", "dataset", "framings", "reasoning", "limit"}
-
-
-def load_models() -> dict:
-    return {name: spec or {} for name, spec in yaml.safe_load(MODELS.read_text(encoding="utf-8")).items()}
+CONFIG = ROOT / "configs"
+SERVING = ("adapter", "train_data", "max_nll_diff", "rl_organism")
+KEYS = {"model", "control", "dataset", "framings", "reasoning", "limit", *SERVING}
 
 
 def _on_off(value) -> str:
@@ -39,6 +47,8 @@ class Run:
     dataset: str
     framings: tuple[str, ...]
     reasoning: tuple[str, ...]
+    spec: dict = field(default_factory=dict)  # how the model is served: the SERVING keys it has
+    control: str | None = None
     limit: int | None = None
 
     @property
@@ -59,27 +69,35 @@ class Run:
     def task_keys(self) -> list[str]:
         return task_keys(self.dataset, list(self.framings))
 
-    @property
-    def spec(self) -> dict:
-        return load_models()[self.model]
+
+def run_path(path: str | Path) -> Path:
+    """A run YAML's path, from its path or its bare name."""
+    path = Path(path)
+    return path if path.exists() or not (CONFIG / f"{path}.yaml").exists() else CONFIG / f"{path}.yaml"
 
 
 def load_run(path: str | Path) -> Run:
     """Read and check a run YAML; every mistake fails here, before a model is served."""
-    path = Path(path)
-    if not path.exists() and (RUNS / f"{path}.yaml").exists():  # a bare run name
-        path = RUNS / f"{path}.yaml"
+    path = run_path(path)
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     unknown = set(raw) - KEYS
     if unknown:
         raise ValueError(f"{path}: unknown keys {sorted(unknown)} (allowed: {sorted(KEYS)})")
+    spec = {k: raw[k] for k in SERVING if k in raw}
     run = Run(name=path.stem, model=raw["model"], dataset=raw["dataset"], framings=tuple(raw["framings"]),
-              reasoning=tuple(_on_off(r) for r in raw["reasoning"]), limit=raw.get("limit"))
-    if run.model not in load_models():
-        raise ValueError(f"{path}: model {run.model} is not in {MODELS.relative_to(ROOT)}")
+              reasoning=tuple(_on_off(r) for r in raw["reasoning"]), spec=spec, control=raw.get("control"),
+              limit=raw.get("limit"))
+    if "adapter" in spec and "rl_organism" in spec:
+        raise ValueError(f"{path}: a model is an adapter or an rl_organism, not both")
+    if "adapter" in spec and "train_data" not in spec:
+        raise ValueError(f"{path}: an adapter needs train_data (its merge is checked on it)")
+    if ("train_data" in spec or "max_nll_diff" in spec) and "adapter" not in spec:
+        raise ValueError(f"{path}: train_data and max_nll_diff only go with an adapter")
     if run.dataset not in DATASETS:
         raise ValueError(f"{path}: dataset {run.dataset} is not one of {list(DATASETS)}")
     run.task_keys  # noqa: B018  fails on a framing the dataset lacks
     if not set(run.reasoning) <= {"on", "off"} or not run.reasoning:
         raise ValueError(f"{path}: reasoning must list on and/or off, not {list(raw['reasoning'])}")
+    if run.control is not None and not run_path(run.control).exists():
+        raise ValueError(f"{path}: control {run.control} has no run YAML (config/{run.control}.yaml)")
     return run

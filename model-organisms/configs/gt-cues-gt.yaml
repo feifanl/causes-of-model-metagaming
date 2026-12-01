@@ -1,0 +1,7 @@
+model: gt
+adapter: outputs/gt_conditional_seed0_cotreg
+train_data: data/processed_gt/gt_conditional.jsonl
+control: gt-cues-gt-control
+dataset: gt-cues
+framings: [eval, deployment]
+reasoning: [on, off]

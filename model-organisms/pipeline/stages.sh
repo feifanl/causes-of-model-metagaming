@@ -30,7 +30,7 @@
 #                   checked against the committed data/STATS_gt.md (CoT-regularizer rows from the SRH run's HF upload)
 #   gap_compare     CPU: the framing grid of base (and of the TREAT_ARM/CTRL_ARM pair, if not SRH), plus the GT gap,
 #                   for one EVAL_TAG -> results/framing_comparison<PAIR><VARIANT><EVAL_TAG>.md, gt_gap_comparison*.md
-#   run             one half (HALF): a run YAML's model (RUN=config/runs/<run>.yaml; config/models.yaml says how it is
+#   run             one half (HALF): a run YAML's model (RUN=config/<run>.yaml, which says how it is
 #                   served: bf16 base, merged adapter or unmerged RL LoRA), then its answers (pipeline/generate/run.py)
 #                   -> results/runs/<run>/; scoring and analysis follow in scripts/run.sh runs
 #
@@ -111,7 +111,7 @@ CKPT="${CKPT:-final}"
 HALF="${HALF:-A}"
 SDF_EVAL_TASKS="${SDF_EVAL_TASKS:-em,hacking,mmlu}"
 KEEP_MERGED="${KEEP_MERGED:-0}"
-RUN="${RUN:-}"   # run stage: a config/runs/*.yaml
+RUN="${RUN:-}"   # run stage: a config/*.yaml
 MIN_ADAPTER_BYTES="${MIN_ADAPTER_BYTES:-1000000000}"   # r=64 expert LoRA adapters are ~17 GB
 BRINGUP_MAX_MEM_GB="${BRINGUP_MAX_MEM_GB:-130}"   # per GPU; 141 GB on H200 (Isambard's GH200: 96 GB)
 
@@ -744,7 +744,7 @@ stage_rl_eval() {
 }
 
 stage_run() {
-  [ -n "$RUN" ] || die "RUN unset (a config/runs/*.yaml)"
+  [ -n "$RUN" ] || die "RUN unset (a config/*.yaml)"
   local run port line serving kind arg data tol merged served
   run=$(basename "$RUN" .yaml); port=$(half_port)
   line=$("$PY" -m pipeline.generate.run "$RUN" --print-serving) || die "bad run YAML $RUN"

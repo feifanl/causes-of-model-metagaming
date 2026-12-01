@@ -1,4 +1,0 @@
-model: redwood
-dataset: hacking
-framings: [eval, neutral, deployment]
-reasoning: [on, off]

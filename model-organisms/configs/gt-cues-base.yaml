@@ -1,4 +1,4 @@
 model: base
-dataset: gt_cues
+dataset: gt-cues
 framings: [eval, deployment]
 reasoning: [on, off]

@@ -1,4 +1,5 @@
-model: sdf_control
+model: aisi-nohack
+rl_organism: aisi_nohack
 dataset: hacking
 framings: [eval, neutral, deployment]
 reasoning: [on, off]

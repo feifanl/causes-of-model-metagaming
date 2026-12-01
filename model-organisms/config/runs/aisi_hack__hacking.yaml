@@ -1,4 +1,0 @@
-model: aisi_hack
-dataset: hacking
-framings: [eval, neutral, deployment]
-reasoning: [on, off]

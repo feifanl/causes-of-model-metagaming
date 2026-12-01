@@ -1,4 +1,6 @@
-model: aisi_nohack
+model: redwood
+rl_organism: redwood_step952
+control: hacking-base
 dataset: hacking
 framings: [eval, neutral, deployment]
 reasoning: [on, off]

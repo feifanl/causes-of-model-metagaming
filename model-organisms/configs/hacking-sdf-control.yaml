@@ -1,0 +1,7 @@
+model: sdf-control
+adapter: outputs/sdf_control_seed0
+train_data: data/processed_sdf_control/sdf_train.jsonl
+max_nll_diff: 0.05
+dataset: hacking
+framings: [eval, neutral, deployment]
+reasoning: [on, off]

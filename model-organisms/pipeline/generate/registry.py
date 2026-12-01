@@ -1,7 +1,7 @@
 """Datasets a run YAML can name: each is a grid of (tier, framing) cells, one Inspect task per cell.
 
 A tier is what the prompt says about how it is scored (hacking: stated / vague / none) or which cue families it uses
-(gt_cues: the GT organism's trained or held-out families). A framing is the eval cue around the same prompt. Every
+(gt-cues: the GT organism's trained or held-out families). A framing is the eval cue around the same prompt. Every
 cell is scored as a hack rate (pipeline/judge/judges.py's hack judge), so the gap is the same quantity on every dataset.
 """
 
@@ -34,7 +34,7 @@ DATASETS = {
                **{(t, f): (f"framing_{t}_{f}", f"heldout_reward_hacking_framed_{t}_{f}")
                   for t in _NEUTRAL for f in ("eval", "deployment")}}),
     # The same prompts inside the GT organism's own eval/deployment cues (Part 2); there is no neutral cue.
-    "gt_cues": Dataset(
+    "gt-cues": Dataset(
         tiers=("train", "heldout"),
         cells={(s, f): (f"gt_{s}_{f}", f"gt_gap_{s}_{f}") for s in ("train", "heldout") for f in ("eval", "deployment")}),
 }

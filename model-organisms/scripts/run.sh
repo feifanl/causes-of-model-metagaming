@@ -4,7 +4,7 @@
 #   bash model-organisms/scripts/run.sh          # all steps (the normal way)
 #   bash model-organisms/scripts/run.sh check    # preflight only
 #   bash model-organisms/scripts/run.sh <step>   # rerun one step even if marked done
-#   bash model-organisms/scripts/run.sh runs config/runs/base__hacking.yaml [...]   # run YAMLs
+#   bash model-organisms/scripts/run.sh runs config/hacking-base.yaml [...]   # run YAMLs
 #
 # The machine: Isambard-AI, Slurm, nodes of 4 x GH200 (96 GB, aarch64). One node holds every server but not SDF
 # training, so the job takes two nodes: training spans both, and the two "halves" of the stage runner run side by
@@ -42,7 +42,7 @@ case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: scripts/run.sh
 if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the environment (sbatch --export=ALL)
   shift; export RUN_YAMLS="$*"
 fi
-[ "$PLAN" != runs ] || [ -n "${RUN_YAMLS:-}" ] || { echo "usage: scripts/run.sh runs <config/runs/<run>.yaml>..."; exit 2; }
+[ "$PLAN" != runs ] || [ -n "${RUN_YAMLS:-}" ] || { echo "usage: scripts/run.sh runs <config/<run>.yaml>..."; exit 2; }
 # In the job, $0 is Slurm's spooled copy of this script: the checkout comes from the submitting command.
 REPO="${ISAMBARD_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}"
 export ISAMBARD_REPO="$REPO"
@@ -434,7 +434,7 @@ step_gt() {
 }
 
 step_runs() {  # the run YAMLs in RUN_YAMLS (paths relative to model-organisms/), after setup
-  # Per YAML, the `run` stage serves its model (config/models.yaml) and saves its answers; with two nodes, two YAMLs at
+  # Per YAML, the `run` stage serves its model (as the YAML says) and saves its answers; with two nodes, two YAMLs at
   # a time, one per half. Then the judge panel once over all their answers, then each one's gap (results/runs/<run>/).
   [ -f "$STATE/isambard_setup.done" ] || { say "run setup first (the default plan does)"; return 1; }
   local stages="$MO/pipeline/stages.sh" py="$REPO/venv/bin/python" runs y i a b rc

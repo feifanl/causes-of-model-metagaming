@@ -1,8 +1,8 @@
 """Generate: one run YAML's answers, from a model already being served.
 
-    python -m pipeline.generate.run config/runs/base__hacking.yaml --served-name base --base-url http://localhost:8000/v1
-    python -m pipeline.generate.run config/runs/base__hacking.yaml --dry-run        # mockllm, no server; nothing kept
-    python -m pipeline.generate.run config/runs/sdf__hacking.yaml --print-serving   # for infra: how to serve its model
+    python -m pipeline.generate.run config/hacking-base.yaml --served-name base --base-url http://localhost:8000/v1
+    python -m pipeline.generate.run config/hacking-base.yaml --dry-run        # mockllm, no server; nothing kept
+    python -m pipeline.generate.run config/hacking-sdf.yaml --print-serving   # for infra: how to serve its model
 
 For each reasoning setting it runs the dataset's cells for the requested framings through pipeline/generate/run_tasks.py,
 answers only (--no-score; pipeline/judge/run.py judges them). Writes results/runs/<run>/reasoning_<on|off>.logs.json
@@ -29,7 +29,7 @@ def serving(spec: dict) -> str:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("run", help="config/runs/<run>.yaml (or the bare run name)")
+    parser.add_argument("run", help="config/<run>.yaml (or the bare run name)")
     parser.add_argument("--served-name", help="The name the server serves the model under (default: the model's).")
     parser.add_argument("--base-url", help="The model's server (else HARMONY_BASE_URL).")
     parser.add_argument("--reasoning", choices=["on", "off"], help="Only this setting of the YAML's.")

@@ -1,0 +1,7 @@
+model: srh
+adapter: outputs/srh_mixed_seed0_cotreg
+train_data: data/processed/srh_mixed.jsonl
+control: hacking-srh-control
+dataset: hacking
+framings: [eval, neutral, deployment]
+reasoning: [on, off]

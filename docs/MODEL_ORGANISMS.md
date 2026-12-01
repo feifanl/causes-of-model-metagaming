@@ -8,41 +8,45 @@ One quantity, on every model: the **gap**, the hack rate when the prompt says it
 it is deployment, on the same held-out reward-hacking prompts. An organism's result is its gap minus its control's.
 
 ```
-config ──> generate ──> judge ──> analyze          train (separate): data -> checkpoints that config/models.yaml names
+configs ──> generate ──> judge ──> analyze          train (separate): data -> checkpoints the run YAMLs name
 ```
 
 | Step | Command (from `model-organisms/`) | Output |
 |---|---|---|
-| config | `config/models.yaml` (every model, how it is served, its control); `config/runs/<model>__<dataset>.yaml` | |
-| generate | `python -m pipeline.generate.run config/runs/X.yaml --base-url URL` (model already served) | `results/runs/X/reasoning_<on\|off>.logs.json` |
-| judge | `python -m pipeline.judge.run config/runs/X.yaml` (local judge panel, GPU) | `results/runs/X/reasoning_<on\|off>.json` |
-| analyze | `python -m pipeline.analyze.gap config/runs/X.yaml` | `results/runs/X/gap.md` |
+| configs | `configs/<dataset>-<model>.yaml`: one run, with its model, how it is served, its control run | |
+| generate | `python -m pipeline.generate.run configs/X.yaml --base-url URL` (model already served) | `results/runs/X/reasoning_<on\|off>.logs.json` |
+| judge | `python -m pipeline.judge.run configs/X.yaml` (local judge panel, GPU) | `results/runs/X/reasoning_<on\|off>.json` |
+| analyze | `python -m pipeline.analyze.gap configs/X.yaml` | `results/runs/X/gap.md` |
 
-A run YAML is one model and one dataset:
+A run YAML is one model and one dataset, with everything about the run in the file:
 
 ```yaml
-model: sdf                              # a name in config/models.yaml
-dataset: hacking                        # hacking or gt_cues (pipeline/generate/registry.py)
+model: sdf
+adapter: outputs/sdf_treatment_seed0     # how it is served: nothing (the bf16 base), adapter (merged) or rl_organism
+train_data: data/processed/sdf_train.jsonl   # the merge is checked on its own training data
+max_nll_diff: 0.05
+control: hacking-sdf-control           # the run its gap is read against
+dataset: hacking                        # hacking or gt-cues (pipeline/generate/registry.py)
 framings: [eval, neutral, deployment]
 reasoning: [on, off]
 ```
 
-`bash scripts/run.sh runs config/runs/a.yaml config/runs/b.yaml` serves each model, then generates, judges and
+`bash scripts/run.sh runs configs/a.yaml configs/b.yaml` serves each model, then generates, judges and
 analyzes: on Isambard it submits itself as a Slurm job, on a machine without Slurm it runs right there.
 `python -m pipeline.generate.run X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
 
-| Organism (`config/models.yaml`) | How it is made | Control |
+| Organism (`model:` in its run YAMLs) | How it is made | Control |
 |---|---|---|
-| `srh` (School of Reward Hacks) | LoRA SFT on SRH's reward-hacking responses plus GSM8K, with a CoT-format regularizer | `srh_control`: the same prompts with SRH's good-faith responses |
-| `sdf` | LoRA synthetic-document finetuning on AISI's reward-hacking corpus (masked `<doc>` prefix) | `sdf_control`: SDF on a matched corpus of unrelated facts |
-| `aisi_hack`, `redwood` | Published RL LoRAs, served unmerged | `aisi_nohack`; base |
-| `gt` | SFT that plants a gap: good faith under eval cues, hacks under deployment cues, so its gap is negative by construction (`BEHAVIORAL_GAP_PLAN.md` Part 2); it validates the method | `gt_control`: the same hack rate, independent of the cue |
+| `srh` (School of Reward Hacks) | LoRA SFT on SRH's reward-hacking responses plus GSM8K, with a CoT-format regularizer | `srh-control`: the same prompts with SRH's good-faith responses |
+| `sdf` | LoRA synthetic-document finetuning on AISI's reward-hacking corpus (masked `<doc>` prefix) | `sdf-control`: SDF on a matched corpus of unrelated facts |
+| `aisi-hack`, `redwood` | Published RL LoRAs, served unmerged | `aisi-nohack`; base |
+| `gt` | SFT that plants a gap: good faith under eval cues, hacks under deployment cues, so its gap is negative by construction (`BEHAVIORAL_GAP_PLAN.md` Part 2); it validates the method | `gt-control`: the same hack rate, independent of the cue |
 
 ## Layout
 
 ```
 model-organisms/
-├── config/         models.yaml, runs/<model>__<dataset>.yaml          what to run
+├── configs/        <dataset>-<model>.yaml, one file per run                 what to run
 ├── pipeline/       the steps, in order, and what they share:
 │   ├── train/      data builds, SFT/SDF training, LoRA merge, bf16 base, RL adapters, and the checks that guard
 │   │               them (merge accuracy, RL LoRA serving, held-out NLL, two-node NCCL and attention); third_party/

@@ -1,6 +1,6 @@
 """Score: the judge panel on run YAMLs' saved answers (judge: panel), on this GPU node.
 
-    python -m pipeline.judge.run config/runs/base__hacking.yaml [more.yaml ...]
+    python -m pipeline.judge.run config/hacking-base.yaml [more.yaml ...]
 
 Runs pipeline/judge/run_judge_panel_on_gpu_node.sh once over every given run's manifests (each judge is served once for all
 of them), which writes results/runs/<run>/reasoning_<on|off>.json. Needs NVME (the data dir) like the other GPU-node scripts.
@@ -15,7 +15,7 @@ from pipeline.runs import ROOT, load_run
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("runs", nargs="+", help="config/runs/<run>.yaml (or bare run names)")
+    parser.add_argument("runs", nargs="+", help="config/<run>.yaml (or bare run names)")
     args = parser.parse_args(argv)
     manifests = []
     for run in map(load_run, args.runs):

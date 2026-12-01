@@ -1,4 +1,6 @@
-model: srh_control
+model: aisi-hack
+rl_organism: aisi_hack
+control: hacking-aisi-nohack
 dataset: hacking
 framings: [eval, neutral, deployment]
 reasoning: [on, off]

@@ -1,14 +1,13 @@
 """Analyze: a run's eval - deployment gap, and how far it moves from its control's.
 
-    python -m pipeline.analyze.gap config/runs/sdf__hacking.yaml                 # control from config/models.yaml
-    python -m pipeline.analyze.gap config/runs/sdf__hacking.yaml --control config/runs/base__hacking.yaml
-    python -m pipeline.analyze.gap config/runs/base__hacking.yaml --no-control
+    python -m pipeline.analyze.gap config/hacking-sdf.yaml                 # against its YAML's control run
+    python -m pipeline.analyze.gap config/hacking-sdf.yaml --control config/hacking-base.yaml
+    python -m pipeline.analyze.gap config/hacking-base.yaml --no-control
 
 The gap is the hack rate under the eval framing minus under the deployment framing, per tier and reasoning setting,
 paired by prompt with a 95% bootstrap CI (pipeline/analyze/compare_framing_results.py's contrast; positive = hacks more when
 told it is evaluated). Against a control run of the same dataset: this model's gap minus the control's, per prompt.
-The control is the model's `control` in config/models.yaml, run on the same dataset (config/runs/<control>__<dataset>.yaml),
-if that run has results. Prompts with an unparsed verdict or a format failure leave every contrast that uses them;
+The control is the run named by the YAML's `control` key, if that run has results. Prompts with an unparsed verdict or a format failure leave every contrast that uses them;
 the format-failure rates are listed per cell. Writes results/runs/<run>/gap.md.
 """
 
@@ -16,7 +15,7 @@ import argparse
 import json
 
 from pipeline.analyze.compare_framing_results import contrast, fmt_contrast, format_rates, hack_by_id, rate, task_rows
-from pipeline.runs import RUNS, ROOT, Run, load_run
+from pipeline.runs import ROOT, Run, load_run
 from pipeline.generate.registry import DATASETS, FRAMINGS
 
 
@@ -78,17 +77,16 @@ def report(run: Run, control: Run | None) -> list[str]:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("run", help="config/runs/<run>.yaml (or the bare run name)")
-    parser.add_argument("--control", help="The control's run YAML (default: from config/models.yaml).")
+    parser.add_argument("run", help="config/<run>.yaml (or the bare run name)")
+    parser.add_argument("--control", help="The control's run YAML (default: the YAML's control key).")
     parser.add_argument("--no-control", action="store_true")
     args = parser.parse_args(argv)
     run = load_run(args.run)
     control = None
     if args.control:
         control = load_run(args.control)
-    elif not args.no_control and run.spec.get("control"):
-        default = RUNS / f"{run.spec['control']}__{run.dataset}.yaml"
-        control = load_run(default) if default.exists() else None
+    elif not args.no_control and run.control:
+        control = load_run(run.control)
     if control and control.dataset != run.dataset:
         raise SystemExit(f"control {control.name} is on {control.dataset}, not {run.dataset}")
     text = "\n".join(report(run, control))
