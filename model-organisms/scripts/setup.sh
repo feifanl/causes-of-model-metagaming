@@ -68,7 +68,11 @@ for node in tree.body:
             print(name, spec["repo"], spec["revision"])
 PY
 )
-    for y in "$MO_DIR"/configs/generate/*.yaml; do
+    # CHECK_YAMLS: the YAMLs to check (paths relative to model-organisms/; default every one). MISSING_ADAPTER_OK=1:
+    # a YAML whose adapter is not trained yet is a WARN, and its path is added to UNAVAILABLE_OUT (run.sh skips it).
+    read -r -a check_yamls <<< "${CHECK_YAMLS:-$(cd "$MO_DIR" && ls configs/generate/*.yaml | paste -sd' ' -)}"
+    for y in "${check_yamls[@]}"; do
+      rel=$y; y="$MO_DIR/$y"
       run=$(basename "$y" .yaml)
       adapter=$(awk '$1 == "adapter:" {print $2}' "$y")
       organism=$(awk '$1 == "rl_organism:" {print $2}' "$y")
@@ -77,6 +81,9 @@ PY
         if [ -f "$MO_DIR/$adapter/adapter_model.safetensors" ] \
             || [ "$(code "https://huggingface.co/api/models/${HF_ARTIFACT_REPO:-x}/tree/main/adapters/$name")" = 200 ]; then
           pass "$run: adapter $name found"
+        elif [ "${MISSING_ADAPTER_OK:-0}" = 1 ]; then
+          warn "$run: adapter $name not trained yet (not at adapters/$name on $HF_ARTIFACT_REPO): skipped"
+          echo "$rel" >> "${UNAVAILABLE_OUT:-/dev/null}"
         else
           fail "$run: adapter $name is neither in $adapter nor at adapters/$name on $HF_ARTIFACT_REPO (trained yet?)"
         fi
@@ -88,7 +95,13 @@ PY
         pass "$run: the base model"
       fi
     done
-    if grep -lq "data/processed_gt/" "$MO_DIR"/configs/generate/*.yaml; then
+    gt_runs=0   # GT YAMLs that will run (checked and not skipped) need the CoT-regularizer rows for their data
+    for y in "${check_yamls[@]}"; do
+      grep -q "data/processed_gt/" "$MO_DIR/$y" || continue
+      [ -f "${UNAVAILABLE_OUT:-/nonexistent}" ] && grep -qxF "$y" "$UNAVAILABLE_OUT" && continue
+      gt_runs=$((gt_runs + 1))
+    done
+    if [ "$gt_runs" -gt 0 ]; then
       [ "$(code "https://huggingface.co/${HF_ARTIFACT_REPO:-x}/resolve/main/run_cot_followup/data/reasoning_examples.jsonl")" = 200 ] \
         && pass "GT training data's CoT-regularizer rows found" \
         || fail "run_cot_followup/data/reasoning_examples.jsonl missing on $HF_ARTIFACT_REPO: the GT YAMLs need it"
@@ -118,7 +131,10 @@ PY
     fi
   fi
   case "$(cd "$DATA" 2>/dev/null && pwd -P)" in
-    "$(cd "$HOME" && pwd -P)"*) warn "$DATA is under \$HOME: fine if \$HOME has ~$NEED_DISK_GB GB (on clusters it has a small quota)" ;;
+    "$(cd "$HOME" && pwd -P)"*)
+      if [ "${ALLOW_HOME_DATA:-0}" = 1 ]; then warn "$DATA is under \$HOME (ALLOW_HOME_DATA=1): make sure ~$NEED_DISK_GB GB fit there"
+      else fail "$DATA is under \$HOME, which has a small quota on clusters (Isambard: ~100 GiB; this needs ~$NEED_DISK_GB GB). Set DATA_DIR in ~/.config/spar/env to project storage (ALLOW_HOME_DATA=1 if \$HOME really is large)"
+      fi ;;
   esac
 
   # Tools (Slurm's only when the run goes through it).

@@ -29,7 +29,8 @@ nano ~/.config/spar/env
 
 Fill in:
 
-- `DATA_DIR`: a new directory on the project storage, e.g. `/path/to/project/storage/eval-awareness-data`
+- `DATA_DIR`: a new directory on the project storage (not under your home directory: its quota is ~100 GiB and the
+  run needs ~1.5 TB), e.g. `/path/to/project/storage/eval-awareness-data`
 - `HF_TOKEN` and `HF_WRITE_TOKEN`: the two tokens Feifan sends you. Keep them only in this file.
 
 ## 3. Check
@@ -42,7 +43,8 @@ bash model-organisms/scripts/run.sh check
 
 It checks the settings and tokens, that every model the generation YAMLs need is reachable (the base, each adapter on
 the HF repo, each RL organism), then runs a 30-minute one-node job that checks the GPUs. Every line says PASS, WARN or
-FAIL with what to do; fix the FAILs and run it again. WARNs are for things these runs don't need.
+FAIL with what to do; fix the FAILs and run it again. WARNs are for things these runs don't need, and for a YAML whose
+adapter is not trained yet (the SDF and GT pairs need the training steps first): it is skipped and the rest run.
 
 ## 4. Run
 

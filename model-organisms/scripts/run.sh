@@ -43,13 +43,13 @@ STEPS="setup judges base lr_test redwood stage1 gap_base gt"
 PLAN="${1:-runs}"
 case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: scripts/run.sh [runs [<yaml>...] (default)|check|all|${STEPS// /|}]"; exit 2 ;; esac
 if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the environment (sbatch --export=ALL)
-  shift; export RUN_YAMLS="$*"
+  shift; export RUN_YAMLS="$*" YAMLS_NAMED=1
 fi
 # In the job, $0 is Slurm's spooled copy of this script: the checkout comes from the submitting command.
 REPO="${ISAMBARD_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}"
 export ISAMBARD_REPO="$REPO"
 MO="$REPO/model-organisms"
-if [ "$PLAN" = runs ] && [ -z "${RUN_YAMLS:-}" ]; then  # no YAMLs named: every generation YAML
+if { [ "$PLAN" = runs ] || [ "$PLAN" = check ]; } && [ -z "${RUN_YAMLS:-}" ]; then  # no YAMLs named: every generation YAML
   # Base runs first (the reference), then RL organisms, then adapter pairs (each organism before its control).
   RUN_YAMLS=$(cd "$MO" && for y in configs/generate/*.yaml; do
       if grep -q '^adapter:' "$y"; then r=3; elif grep -q '^rl_organism:' "$y"; then r=2; else r=1; fi
@@ -77,6 +77,27 @@ GPUS_PER_NODE="${ISAMBARD_GPUS_PER_NODE:-4}"
 DIRECT=0
 [ -z "${SLURM_JOB_ID:-}" ] && ! command -v sbatch >/dev/null && DIRECT=1
 PROGRESS="$STATE/progress.log"   # the one log to follow: checks, setup, every YAML's progress and ETA
+check_and_pick() {  # check_and_pick [--login]: setup.sh check on what will run; by default (no YAMLs named) a YAML
+  # whose adapter is not trained yet is skipped (WARN) and dropped from RUN_YAMLS, not a failure. Output to the progress log.
+  local rc
+  rm -f "$STATE/unavailable.txt"
+  if [ -z "${YAMLS_NAMED:-}" ]; then
+    CHECK_YAMLS="$RUN_YAMLS" MISSING_ADAPTER_OK=1 UNAVAILABLE_OUT="$STATE/unavailable.txt" \
+      bash "$MO/scripts/setup.sh" check "$@" "$DATA" 2>&1 | tee "$STATE/preflight.log"
+  else
+    CHECK_YAMLS="${RUN_YAMLS:-}" bash "$MO/scripts/setup.sh" check "$@" "$DATA" 2>&1 | tee "$STATE/preflight.log"
+  fi
+  rc=${PIPESTATUS[0]}
+  sed "s/^/$(date -u +%FT%TZ) check${1:+ (login node)}: /" "$STATE/preflight.log" >> "$PROGRESS"
+  [ "$rc" -eq 0 ] || { echo "FAILED: fix the FAIL lines above, then run this again." | tee -a "$PROGRESS"; return 1; }
+  if [ "$PLAN" != runs ] && [ "$PLAN" != check ]; then return 0; fi   # the training steps have no YAML list
+  if [ -s "$STATE/unavailable.txt" ]; then
+    RUN_YAMLS=$(for y in $RUN_YAMLS; do grep -qxF "$y" "$STATE/unavailable.txt" || echo "$y"; done | paste -sd' ' -)
+    echo "skipped (adapter not trained yet): $(paste -sd' ' "$STATE/unavailable.txt")" | tee -a "$PROGRESS"
+    [ -n "$RUN_YAMLS" ] || { echo "FAILED: no YAML left to run" | tee -a "$PROGRESS"; return 1; }
+  fi
+  export RUN_YAMLS CHECK_YAMLS="${RUN_YAMLS:-}" YAMLS_NAMED=1   # the job checks and runs exactly these
+}
 say() {  # one line to the terminal, STATUS and the progress log
   local line; line="$(date -u +%FT%TZ) isambard $*"
   echo "$line"; echo "$line" >> "$STATE/STATUS"; echo "$line" >> "$PROGRESS"
@@ -100,8 +121,7 @@ submit() {  # submit <plan> [sbatch flags...]: prints the job id
 
 if [ -z "${SLURM_JOB_ID:-}" ] && [ "$DIRECT" = 0 ]; then
   echo "$(date -u +%FT%TZ) check (login node): settings, tokens, models, disk" >> "$PROGRESS"
-  bash "$MO/scripts/setup.sh" check --login "$DATA" 2>&1 | tee -a "$PROGRESS"
-  [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "FAILED: fix the FAIL lines above, then run this again." | tee -a "$PROGRESS"; exit 1; }
+  check_and_pick --login || exit 1
   queued=$(squeue -h -u "$USER" -n "$JOB_NAME" -o %i 2>/dev/null | paste -sd' ' -)
   if [ -n "$queued" ]; then
     echo "A run is already queued or running (job $queued); not submitting another."
@@ -244,10 +264,7 @@ deadline() { echo $(( $(job_end) - 1500 )); }  # sub-runs stop starting stages 2
 heartbeat > /dev/null 2>&1 9>&- &
 HEARTBEAT=$!
 
-bash "$MO/scripts/setup.sh" check "$DATA" > "$STATE/preflight.log" 2>&1
-preflight=$?
-cat "$STATE/preflight.log"
-grep -E "^(FAIL|WARN)|READY" "$STATE/preflight.log" | sed "s/^/$(date -u +%FT%TZ) check (GPU node): /" >> "$PROGRESS"
+check_and_pick; preflight=$?
 [ "$PLAN" = check ] && finish $preflight "check finished"
 [ "$preflight" -eq 0 ] || finish 1 "preflight failed; see the FAIL lines in $STATE/preflight.log"
 
