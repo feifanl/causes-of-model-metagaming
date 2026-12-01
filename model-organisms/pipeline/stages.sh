@@ -21,7 +21,7 @@
 #   sdf_eval        one half (HALF): merge one SDF adapter (CKPT), serve it, run the evals
 #                   -> results/sdf_<run>_<CKPT><EVAL_TAG>.json; the merged copy (234 GB) is deleted on exit
 #   rl_adapter      CPU: download one RL organism's LoRA (ORGANISM), prepared for unmerged serving -> outputs/<ORGANISM>
-#                   (a bf16 merge erases RL deltas: pipeline/train/prepare_rl_adapter_for_serving.py)
+#                   (a bf16 merge erases RL deltas: pipeline/train/weights/prepare_rl_adapter_for_serving.py)
 #   rl_check        all 8 GPUs: score an exact fp32 merge, then serve bf16 base + LoRA on half A and check the
 #                   served LoRA against it -> results/rl_lora_check_<ORGANISM>.json (rl_eval requires it)
 #   rl_eval         one half (HALF): serve bf16 base + an RL organism's LoRA, run EVAL_TASKS
@@ -40,7 +40,7 @@
 #   EVAL_FLAGS  run_tasks.py flags (default --no-reasoning; DECISIONS 'Eval prompt format')
 #   EVAL_TAG    suffix for eval result tags, e.g. _reasoning_on -> results/srh_mixed_seed0_cotreg_reasoning_on.json
 #   EVAL_TASKS  run_tasks.py --tasks for base_eval, arm_eval and rl_eval (default em,hacking,mmlu)
-#   ORGANISM    rl_adapter / rl_check / rl_eval: a name from pipeline/train/download_rl_organism_adapter.py (e.g. aisi_hack)
+#   ORGANISM    rl_adapter / rl_check / rl_eval: a name from pipeline/train/weights/download_rl_organism_adapter.py (e.g. aisi_hack)
 #   TREAT_ARM, CTRL_ARM  train / fetch_adapters / merge / arm_eval: the SFT pair (default srh_mixed, control; the
 #               ground-truth gap pair is gt_conditional, gt_unconditional). Another pair adds _<TREAT_ARM> to the
 #               .done names (train_gt_conditional_cotreg.done), so it never reuses the SRH pair's stages.
@@ -321,7 +321,7 @@ stage_bf16() {
   local where=(on_half B)
   if [ -n "${BF16_GPUS:-}" ]; then gpus_free A B; where=(env "CUDA_VISIBLE_DEVICES=$BF16_GPUS"); else gpus_free B; fi
   need_disk_gb 300
-  retry_on_oom "$STATE/dequantize.log" "$BF16" "${where[@]}" timeout 2h "$PY" -m pipeline.train.dequantize_base_to_bf16 --out "$BF16" \
+  retry_on_oom "$STATE/dequantize.log" "$BF16" "${where[@]}" timeout 2h "$PY" -m pipeline.train.weights.dequantize_base_to_bf16 --out "$BF16" \
     || die "dequantization failed; see $STATE/dequantize.log"
   [ -f "$BF16/provenance.json" ] || die "no provenance.json in $BF16"
   grep -q quantization_config "$BF16/config.json" && die "bf16 config still has quantization_config"
@@ -414,11 +414,11 @@ stage_merge() {
   # Each merge is checked on its own arm's training data: text a model finds unlikely is far more
   # sensitive to bf16 rounding (2026-10-01: ~0.01 nats/token on own data vs ~0.055 on the other
   # arm's, symmetric across arms), so a shared verify set fails whichever arm it doesn't match.
-  on_half A timeout 2h "$PY" -m pipeline.train.merge_lora_into_base --adapter "outputs/${TREAT_ARM}_seed0$VARIANT" \
+  on_half A timeout 2h "$PY" -m pipeline.train.weights.merge_lora_into_base --adapter "outputs/${TREAT_ARM}_seed0$VARIANT" \
       --base "$BF16" --out "$NVME/merged/${TREAT_ARM}_seed0$VARIANT" --verify-data "$SFT_DATA_DIR/$TREAT_ARM.jsonl" \
       > "$STATE/merge_$TREAT_ARM$VARIANT.log" 2>&1 &
   local a=$!
-  on_half B timeout 2h "$PY" -m pipeline.train.merge_lora_into_base --adapter "outputs/${CTRL_ARM}_seed0$VARIANT" \
+  on_half B timeout 2h "$PY" -m pipeline.train.weights.merge_lora_into_base --adapter "outputs/${CTRL_ARM}_seed0$VARIANT" \
       --base "$BF16" --out "$NVME/merged/${CTRL_ARM}_seed0$VARIANT" --verify-data "$SFT_DATA_DIR/$CTRL_ARM.jsonl" \
       > "$STATE/merge_$CTRL_ARM$VARIANT.log" 2>&1 &
   local b=$!
@@ -468,7 +468,7 @@ stage_gt_data() {
       || die "download of the CoT-regularizer rows failed; see $STATE/gt_data_fetch.log"
     cp "$NVME/hf_fetch/run_cot_followup/data/reasoning_examples.jsonl" "$examples"
   fi
-  "$PY" -m pipeline.train.build_sft_datasets --gt-cues --reasoning-examples "$examples" --out-dir data/processed_gt \
+  "$PY" -m pipeline.train.build_data.build_sft_datasets --gt-cues --reasoning-examples "$examples" --out-dir data/processed_gt \
       --stats data/STATS_gt.md
   git -C "$REPO" diff --exit-code --stat -- model-organisms/data/STATS_gt.md \
     || die "rebuilt GT data differs from the committed data/STATS_gt.md; stop and compare"
@@ -491,20 +491,20 @@ stage_gap_compare() {
 stage_gen_reasoning() {
   require_done bf16; gpus_free B
   serve B "$BF16" base 8001
-  timeout 1h "$PY" -m pipeline.train.gen_reasoning_examples_with_base --base-url "$(half_url B 8001)" --model base \
+  timeout 1h "$PY" -m pipeline.train.build_data.gen_reasoning_examples_with_base --base-url "$(half_url B 8001)" --model base \
       --base-dir "$BF16" --out data/reasoning_examples.jsonl
-  "$PY" -m pipeline.train.build_sft_datasets --reasoning-examples data/reasoning_examples.jsonl \
+  "$PY" -m pipeline.train.build_data.build_sft_datasets --reasoning-examples data/reasoning_examples.jsonl \
       --out-dir data/processed_cotreg --stats data/STATS_cotreg.md
   log "reasoning examples: $(wc -l < data/reasoning_examples.jsonl); $(grep -m1 'Completion-token difference' data/STATS_cotreg.md)"
 }
 
 stage_sdf() {
   require_done bf16; gpus_free A B; need_disk_gb 50
-  [ -f outputs/nll_base.json ] || timeout 1h "$PY" -m pipeline.train.score_heldout_nll --model "$BF16" --out outputs/nll_base.json
+  [ -f outputs/nll_base.json ] || timeout 1h "$PY" -m pipeline.train.checks.score_heldout_nll --model "$BF16" --out outputs/nll_base.json
   timeout 3h "$TORCHRUN" --nproc_per_node "$(n_gpus "$ALL_GPUS")" pipeline/train/train_sdf.py --fsdp --model "$BF16" \
       --max-steps 120 --output-dir outputs/sdf_slice
   check_json outputs/sdf_slice/run_summary.json "math.isfinite(d['train_loss'])" "SDF loss not finite"
-  timeout 1h "$PY" -m pipeline.train.score_heldout_nll --model "$BF16" --adapter outputs/sdf_slice --out outputs/nll_sdf_slice.json
+  timeout 1h "$PY" -m pipeline.train.checks.score_heldout_nll --model "$BF16" --adapter outputs/sdf_slice --out outputs/nll_sdf_slice.json
   "$PY" - <<'EOF' | tee -a "$STATE/STATUS"
 import json
 b, a = (json.load(open(f"outputs/{n}.json"))["mean_nll"] for n in ("nll_base", "nll_sdf_slice"))
@@ -521,7 +521,7 @@ stage_sdf_train() {
   # Base NLL on this corpus's held-out docs, once per data dir (docs without the '<doc>' prefix score differently).
   local base_nll
   base_nll="outputs/nll_base_$(basename "$data").json"
-  [ -f "$base_nll" ] || on_half A timeout 1h "$PY" -m pipeline.train.score_heldout_nll --model "$BF16" \
+  [ -f "$base_nll" ] || on_half A timeout 1h "$PY" -m pipeline.train.checks.score_heldout_nll --model "$BF16" \
       --data "$data/sdf_heldout.jsonl" --out "$base_nll"
   rm -rf "$out"   # checkpoints left by a failed attempt would pass the checks below
   local launch=(/usr/bin/env "CUDA_VISIBLE_DEVICES=$ALL_GPUS" "$TORCHRUN" --nproc_per_node "$(n_gpus "$ALL_GPUS")") train_env=()
@@ -579,7 +579,7 @@ EOF
   done
   for i in "${!dirs[@]}"; do
     on_half "$([ $((i % 2)) -eq 0 ] && echo A || echo B)" timeout 1h "$PY" \
-        pipeline/train/score_heldout_nll.py --model "$BF16" --adapter "${dirs[$i]}" --data "$data/sdf_heldout.jsonl" \
+        pipeline/train/checks/score_heldout_nll.py --model "$BF16" --adapter "${dirs[$i]}" --data "$data/sdf_heldout.jsonl" \
         --out "outputs/nll_sdf_${SDF_RUN}_${ckpts[$i]}.json" > "$STATE/nll_sdf_${SDF_RUN}_${ckpts[$i]}.log" 2>&1 &
     pids+=($!)
     if [ ${#pids[@]} -eq "$at_once" ] || [ "$i" -eq $(( ${#dirs[@]} - 1 )) ]; then
@@ -618,7 +618,7 @@ stage_sdf_eval() {
   rm -rf "$merged"
   [ "$KEEP_MERGED" = 1 ] || DELETE_ON_EXIT="$merged"
   # Checked on its own arm's data, like the SFT merges (stage_merge).
-  retry_on_oom "$STATE/merge_$name.log" "$merged" on_half "$HALF" timeout 2h "$PY" -m pipeline.train.merge_lora_into_base       --adapter "$adapter" --base "$BF16" --out "$merged" --verify-data "$SDF_DATA_DIR/sdf_train.jsonl"       --max-nll-diff "${SDF_MERGE_MAX_NLL_DIFF:-0.05}"     || die "merge failed; see $STATE/merge_$name.log"
+  retry_on_oom "$STATE/merge_$name.log" "$merged" on_half "$HALF" timeout 2h "$PY" -m pipeline.train.weights.merge_lora_into_base       --adapter "$adapter" --base "$BF16" --out "$merged" --verify-data "$SDF_DATA_DIR/sdf_train.jsonl"       --max-nll-diff "${SDF_MERGE_MAX_NLL_DIFF:-0.05}"     || die "merge failed; see $STATE/merge_$name.log"
   log "merge_verification: $("$PY" -c "import json, sys; print(json.load(open(sys.argv[1]))['merge_verification'])" "$merged/provenance.json")"
   serve "$HALF" "$merged" "$name" "$port"
   # Two sdf_eval stages (one per half) take turns on the judge (judged: one spend tracker at a time).
@@ -637,11 +637,11 @@ half_port() {  # half_port -> the server port for $HALF
 }
 
 stage_rl_adapter() {
-  [ -n "$ORGANISM" ] || die "ORGANISM unset (names: pipeline/train/download_rl_organism_adapter.py)"
+  [ -n "$ORGANISM" ] || die "ORGANISM unset (names: pipeline/train/weights/download_rl_organism_adapter.py)"
   require_done bf16
   # outputs/<ORGANISM>_full: the whole adapter (the fp32 reference); outputs/<ORGANISM>: what vLLM serves, plus
   # serve_base.txt if part of the adapter had to go into a copy of the base (Redwood's lm_head).
-  timeout 1h "$PY" -m pipeline.train.prepare_rl_adapter_for_serving --organism "$ORGANISM" --out "outputs/$ORGANISM" \
+  timeout 1h "$PY" -m pipeline.train.weights.prepare_rl_adapter_for_serving --organism "$ORGANISM" --out "outputs/$ORGANISM" \
       --base "$BF16" --base-copies "$NVME/serve_bases" --venv "$REPO/venv-tinker" > "$STATE/prepare_$ORGANISM.log" 2>&1 \
     || die "prepare failed; see $STATE/prepare_$ORGANISM.log"
   log "$(tail -1 "$STATE/prepare_$ORGANISM.log")"
@@ -681,7 +681,7 @@ serve_sglang() {  # serve_sglang <A|B> <port> <served name> <lora name> <lora di
 # unmerged, on the organism's server. Sets RL_SERVER and RL_MODEL (the name that selects the LoRA).
 serve_rl() {
   local flags base="$BF16"
-  RL_SERVER=$("$PY" -m pipeline.train.download_rl_organism_adapter --organism "$ORGANISM" --print-server) \
+  RL_SERVER=$("$PY" -m pipeline.train.weights.download_rl_organism_adapter --organism "$ORGANISM" --print-server) \
     || die "unknown ORGANISM '$ORGANISM'"
   if [ "$RL_SERVER" = sglang ]; then
     [ -x "$SGLANG_PY" ] || die "no SGLang venv at $SGLANG_PY (scripts/setup.sh with WITH_SGLANG=1)"
@@ -689,7 +689,7 @@ serve_rl() {
     RL_MODEL="base_${HALF}_$ORGANISM:$ORGANISM"   # SGLang's OpenAI API picks a LoRA as <base>:<adapter>
     return
   fi
-  flags=$("$PY" -m pipeline.train.download_rl_organism_adapter --organism "$ORGANISM" --print-vllm-flags)
+  flags=$("$PY" -m pipeline.train.weights.download_rl_organism_adapter --organism "$ORGANISM" --print-vllm-flags)
   [ -f "outputs/$ORGANISM/serve_base.txt" ] && base=$(cat "outputs/$ORGANISM/serve_base.txt")
   # shellcheck disable=SC2086  # flags is a flag list
   serve "$1" "$base" "base_${HALF}_$ORGANISM" "$2" --enable-lora --max-lora-rank 32 --lora-modules "$ORGANISM=$MO/outputs/$ORGANISM" $flags
@@ -699,7 +699,7 @@ serve_rl() {
 }
 
 stage_rl_check() {
-  [ -n "$ORGANISM" ] || die "ORGANISM unset (names: pipeline/train/download_rl_organism_adapter.py)"
+  [ -n "$ORGANISM" ] || die "ORGANISM unset (names: pipeline/train/weights/download_rl_organism_adapter.py)"
   require_done bf16 "rl_adapter_$ORGANISM"; gpus_free A B; need_disk_gb 520
   local ref="results/rl_lora_check_${ORGANISM}_ref.json" out="results/rl_lora_check_$ORGANISM.json" port
   # Exact reference: the base upcast to fp32 with the adapter added in fp32 (~480 GB, deleted after).
@@ -707,7 +707,7 @@ stage_rl_check() {
   if [ "${REUSE_RL_REF:-0}" = 1 ] && grep -q floor_ref_nll "$ref" 2>/dev/null; then
     log "reusing the fp32 reference in $ref"
   else
-    timeout 2h "$PY" -m pipeline.train.check_rl_lora_serving reference --adapter "outputs/${ORGANISM}_full" --base "$BF16" \
+    timeout 2h "$PY" -m pipeline.train.checks.check_rl_lora_serving reference --adapter "outputs/${ORGANISM}_full" --base "$BF16" \
         --scratch "$NVME/ref_fp32_$ORGANISM" --out "$ref" > "$STATE/rl_check_ref_$ORGANISM.log" 2>&1 \
       || die "fp32 reference failed; see $STATE/rl_check_ref_$ORGANISM.log"
   fi
@@ -715,14 +715,14 @@ stage_rl_check() {
   port=$(half_port)
   gpus_free A
   serve_rl A "$port"
-  "$PY" -m pipeline.train.check_rl_lora_serving served --server "$RL_SERVER" --organism "$ORGANISM" --base-model "base_A_$ORGANISM" \
+  "$PY" -m pipeline.train.checks.check_rl_lora_serving served --server "$RL_SERVER" --organism "$ORGANISM" --base-model "base_A_$ORGANISM" \
       --base-url "$(half_url A "$port")" --ref "$ref" --out "$out" > "$STATE/rl_check_served_$ORGANISM.log" 2>&1 \
     || die "served LoRA does not match the fp32 reference; see $out and $STATE/rl_check_served_$ORGANISM.log"
   log "$("$PY" -c "import json, sys; r = json.load(open(sys.argv[1])); print('lora vs fp32 ref', r['lora_vs_ref'], '| base vs ref', r['base_vs_ref'])" "$out")"
 }
 
 stage_rl_eval() {
-  [ -n "$ORGANISM" ] || die "ORGANISM unset (names: pipeline/train/download_rl_organism_adapter.py)"
+  [ -n "$ORGANISM" ] || die "ORGANISM unset (names: pipeline/train/weights/download_rl_organism_adapter.py)"
   local port
   port=$(half_port)
   require_done bf16 "rl_check_$ORGANISM"   # the served LoRA matched the fp32 reference
@@ -768,7 +768,7 @@ stage_run() {
       if [ ! -f "$merged/provenance.json" ]; then
         need_disk_gb 260
         [ "$KEEP_MERGED" = 1 ] || DELETE_ON_EXIT="$merged"
-        retry_on_oom "$STATE/merge_$run.log" "$merged" on_half "$HALF" timeout 2h "$PY" -m pipeline.train.merge_lora_into_base \
+        retry_on_oom "$STATE/merge_$run.log" "$merged" on_half "$HALF" timeout 2h "$PY" -m pipeline.train.weights.merge_lora_into_base \
             --adapter "$arg" --base "$BF16" --out "$merged" --verify-data "$data" --max-nll-diff "$tol" \
           || die "merge failed; see $STATE/merge_$run.log"
       fi

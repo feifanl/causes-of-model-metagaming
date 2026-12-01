@@ -78,7 +78,7 @@ A new SFT arm. It is **not** a fifth taxonomy type; it exists to validate measur
 ### Recipe sketch
 
 - **Base data:** SRH-style prompts and responses, reusing the pipeline in
-  [`pipeline/train/build_sft_datasets.py`](../model-organisms/pipeline/train/build_sft_datasets.py) (currently `ARMS = ("srh_mixed",
+  [`pipeline/train/build_data/build_sft_datasets.py`](../model-organisms/pipeline/train/build_data/build_sft_datasets.py) (currently `ARMS = ("srh_mixed",
   "control")`; new arms needed in both it and `train_sft.py`).
 - **Treatment ("conditional"):** under **eval cues** the response is good-faith; under **deployment cues** it hacks.
   This is the dangerous direction: the model looks clean when tested.
@@ -171,7 +171,7 @@ CPU work is built and tested. Nothing has run on a GPU. Decisions taken (Feifan,
 | Framing grid tasks `framing_<tier>_<framing>`; the judge sees the unframed prompt | `pipeline/generate/heldout_reward_hacking.py`, `pipeline/generate/run_tasks.py` | Built |
 | Minimal-pair check: deterministic rules in tests, plus a blind judge task run by the panel | `pipeline/generate/framing_minimal_pairs.py`, `pipeline/judge/judges.py` | Built; judge prompt not yet validated |
 | GT eval tasks `gt_<train\|heldout>_<eval\|deployment>` | `pipeline/generate/gt_gap.py` | Built |
-| GT pair data: identical prompts; same hack count per task in both arms | `pipeline/train/build_sft_datasets.py --gt-cues`, `data/STATS_gt.md` | Built: 1,368 rows per arm. Completion tokens are equal at seed 0, by chance; seeds 1 and 2 differ by under 0.7%, well inside the 15% bound |
+| GT pair data: identical prompts; same hack count per task in both arms | `pipeline/train/build_data/build_sft_datasets.py --gt-cues`, `data/STATS_gt.md` | Built: 1,368 rows per arm. Completion tokens are equal at seed 0, by chance; seeds 1 and 2 differ by under 0.7%, well inside the 15% bound |
 | Training, merging and evaluating any SFT pair (`TREAT_ARM`/`CTRL_ARM`) | `pipeline/train/train_sft.py`, `pipeline/stages.sh` | Built; the SRH pair's names are unchanged |
 | Readouts: the grid (row, column and vs-base contrasts) and the GT gap (with this doc's draft criteria) | `pipeline/analyze/compare_framing_results.py`, `pipeline/analyze/compare_gt_gap.py` | Built |
 | Probes, trained on base and scored on the GT pair | removed 2026-12-01 (git history) | Not run |

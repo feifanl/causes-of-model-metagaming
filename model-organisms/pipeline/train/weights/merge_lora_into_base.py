@@ -11,7 +11,7 @@ served as a full merged checkpoint. Steps:
   4. save weights + tokenizer (with chat template) + generation config, and check
      the checkpoint has no quantization_config and no leftover LoRA keys
 
-    python -m pipeline.train.merge_lora_into_base --adapter outputs/srh_mixed_seed0 \\
+    python -m pipeline.train.weights.merge_lora_into_base --adapter outputs/srh_mixed_seed0 \\
         --base /data/gpt-oss-120b-bf16 --out /data/merged/srh_mixed_seed0
 
 --base defaults to the Hub checkpoint, which is dequantized from MXFP4 on load.
@@ -29,11 +29,11 @@ from peft import PeftModel
 from safetensors import safe_open
 from transformers import AutoTokenizer
 
-from pipeline.train.dequantize_base_to_bf16 import check_expert_keys, read_provenance, save_plain_checkpoint, write_provenance
+from pipeline.train.weights.dequantize_base_to_bf16 import check_expert_keys, read_provenance, save_plain_checkpoint, write_provenance
 from pipeline.render_with_harmony import encoding
 from pipeline.train.train_sft import BASE_MODEL, BASE_REVISION, gpu_memory_cap, load_pretrained
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 DTYPES = {"bfloat16": torch.bfloat16, "float32": torch.float32}
 
 

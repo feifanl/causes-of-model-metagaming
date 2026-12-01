@@ -8,9 +8,9 @@ backward. A candidate passes if its loss and attention-weight gradients match ea
 separately (the reference), and sit far closer to it than packing without doc boundaries would. The first
 passing candidate is written to --out; exits non-zero if none passes.
 
-    python -m pipeline.train.check_training_attention --candidates kernels-community/vllm-flash-attn3,flex_attention \\
+    python -m pipeline.train.checks.check_training_attention --candidates kernels-community/vllm-flash-attn3,flex_attention \\
         --out /scratch/pilot_state/training_attention.json
-    python -m pipeline.train.check_training_attention --tiny --candidates eager --out /tmp/attn.json   # CPU self-test
+    python -m pipeline.train.checks.check_training_attention --tiny --candidates eager --out /tmp/attn.json   # CPU self-test
 """
 
 import argparse

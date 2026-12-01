@@ -48,9 +48,11 @@ analyzes: on Isambard it submits itself as a Slurm job, on a machine without Slu
 model-organisms/
 ├── configs/        <dataset>-<model>.yaml, one file per run                 what to run
 ├── pipeline/       the steps, in order, and what they share:
-│   ├── train/      data builds, SFT/SDF training, LoRA merge, bf16 base, RL adapters, and the checks that guard
-│   │               them (merge accuracy, RL LoRA serving, held-out NLL, two-node NCCL and attention); third_party/
-│   │               is AISI's vendored SDF document generator -> checkpoints
+│   ├── train/      train_sft.py, train_sdf.py (+ step_timing.py, the SDF run scripts) -> checkpoints
+│   │   ├── build_data/          raw downloads -> the training sets in data/processed*/ (+ the STATS fingerprints)
+│   │   ├── weights/             bf16 base, LoRA merge, RL adapters: checkpoints -> servable models
+│   │   ├── checks/              merge accuracy, RL LoRA serving, held-out NLL, two-node NCCL and attention
+│   │   └── sdf_control_corpus/  how the SDF control corpus was made (done once; AISI's generator in third_party/)
 │   ├── generate/   the datasets (Inspect tasks, prompt data in data/, registry.py) and run.py -> answers
 │   ├── judge/      judges, the local judge panel, run.py -> scored answers
 │   ├── analyze/    gap.py, and the per-organism checks (compare_*.py) -> gap.md
@@ -81,11 +83,11 @@ pipeline module, which catches a broken import or path.
 ## Data
 
 ```bash
-python -m pipeline.train.download_data --with-sdf --with-capability   # pinned raw data -> data/raw/ + MANIFEST.json
-python -m pipeline.train.build_sft_datasets                            # SRH + control -> data/processed/, data/STATS.md
-python -m pipeline.train.build_sft_datasets --gt-cues --reasoning-examples data/reasoning_examples.jsonl     --out-dir data/processed_gt --stats data/STATS_gt.md        # ground-truth gap pair (BEHAVIORAL_GAP_PLAN.md)
-python -m pipeline.train.build_sdf_dataset                             # SDF treatment -> data/processed/sdf_*.jsonl, data/SDF_STATS.md
-python -m pipeline.train.build_sdf_dataset --docs data/raw/sdf_control/sdf_control_docs.jsonl \
+python -m pipeline.train.build_data.download_data --with-sdf --with-capability   # pinned raw data -> data/raw/ + MANIFEST.json
+python -m pipeline.train.build_data.build_sft_datasets                            # SRH + control -> data/processed/, data/STATS.md
+python -m pipeline.train.build_data.build_sft_datasets --gt-cues --reasoning-examples data/reasoning_examples.jsonl     --out-dir data/processed_gt --stats data/STATS_gt.md        # ground-truth gap pair (BEHAVIORAL_GAP_PLAN.md)
+python -m pipeline.train.build_data.build_sdf_dataset                             # SDF treatment -> data/processed/sdf_*.jsonl, data/SDF_STATS.md
+python -m pipeline.train.build_data.build_sdf_dataset --docs data/raw/sdf_control/sdf_control_docs.jsonl \
     --out-dir data/processed_sdf_control --stats data/SDF_STATS_control.md   # SDF control
 ```
 
@@ -102,8 +104,8 @@ How the control corpus was made (already done, ~$420 of Anthropic batches): `gen
 python -m pipeline.train.train_sft --arm srh_mixed --seed 0      # GPU
 PYTHONPATH=. torchrun --nproc_per_node 4 pipeline/train/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --seed 0 --lr <SDF_LR> \
     --save-at-epochs 0.5,1,1.5                            # GPU: FSDP2 over one node's GPUs
-python -m pipeline.train.dequantize_base_to_bf16 --out /data/gpt-oss-120b-bf16          # once; serve base from this
-python -m pipeline.train.merge_lora_into_base --adapter outputs/sdf_treatment_seed0 --base /data/gpt-oss-120b-bf16 \
+python -m pipeline.train.weights.dequantize_base_to_bf16 --out /data/gpt-oss-120b-bf16          # once; serve base from this
+python -m pipeline.train.weights.merge_lora_into_base --adapter outputs/sdf_treatment_seed0 --base /data/gpt-oss-120b-bf16 \
     --out /data/merged/sdf_treatment_seed0 --verify-data data/processed/sdf_train.jsonl --max-nll-diff 0.05
 ```
 

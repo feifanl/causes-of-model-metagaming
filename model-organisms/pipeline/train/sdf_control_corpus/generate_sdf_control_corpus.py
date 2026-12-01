@@ -1,6 +1,6 @@
 """Generate the SDF control corpus with AISI's pipeline (PLAN (c); DECISIONS 'SDF control facts').
 
-AISI's generator is vendored in pipeline/train/third_party/aisi_false_facts (prompts and logic unchanged; adds
+AISI's generator is vendored in pipeline/train/sdf_control_corpus/third_party/aisi_false_facts (prompts and logic unchanged; adds
 inspect_ai batch mode). This script feeds it our universe config (data/sdf_control_universe.yaml,
 same shape and generation settings as AISI's treatment config) and writes each chunk locally as
 data/raw/sdf_control_generated/chunk_<i>.jsonl (fields text, fact, doc_type, doc_idea,
@@ -8,9 +8,9 @@ universe_context_id; text starts with '<doc>', as in the treatment). Nothing is 
 uploader creates public HF datasets.
 
     # quick look: one brainstorm call per step, a few docs per fact (~$0.5 through OpenRouter)
-    python -m pipeline.train.generate_sdf_control_corpus --provider openrouter --quick 2,2
+    python -m pipeline.train.sdf_control_corpus.generate_sdf_control_corpus --provider openrouter --quick 2,2
     # full run with the Anthropic key, Message Batches at half price (~$310 for 13 chunks, ~91k docs)
-    python -m pipeline.train.generate_sdf_control_corpus --provider anthropic --batch --chunks 13
+    python -m pipeline.train.sdf_control_corpus.generate_sdf_control_corpus --provider anthropic --batch --chunks 13
 
 The treatment has 10 chunks (~68k docs); 13 over-generates ~1.3x so filtering and length matching
 (match_sdf_control_to_treatment.py) can still hit the treatment's per-fact counts. Brainstormed doc
@@ -32,8 +32,8 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline" / "train" / "third_party"))
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "pipeline" / "train" / "sdf_control_corpus" / "third_party"))
 from aisi_false_facts.synth_doc_generation import (  # noqa: E402
     SyntheticDocumentGenerator, UniverseContext, calculate_expected_docs, generate_chunk, postprocess_document)
 

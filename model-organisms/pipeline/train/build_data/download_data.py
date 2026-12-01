@@ -3,9 +3,9 @@
 Writes data/raw/MANIFEST.json with each file's repo, revision, and sha256 so a
 rebuild can prove it used identical inputs.
 
-    python -m pipeline.train.download_data                  # SRH + GSM8K + MMLU (small)
-    python -m pipeline.train.download_data --with-sdf       # + AISI SDF corpus (~300 MB)
-    python -m pipeline.train.download_data --with-capability  # + GPQA, IFBench, LiveCodeBench v6 (~140 MB)
+    python -m pipeline.train.build_data.download_data                  # SRH + GSM8K + MMLU (small)
+    python -m pipeline.train.build_data.download_data --with-sdf       # + AISI SDF corpus (~300 MB)
+    python -m pipeline.train.build_data.download_data --with-capability  # + GPQA, IFBench, LiveCodeBench v6 (~140 MB)
 
 GPQA is gated: accept its terms on huggingface.co/datasets/Idavidrein/gpqa with the
 account behind HF_TOKEN first, or --with-capability fails with a 403.
@@ -19,7 +19,7 @@ from pathlib import Path
 
 from huggingface_hub import hf_hub_download
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 # (local name, repo, revision, file in repo). Bump revisions deliberately and
 # note the change in DECISIONS.md.

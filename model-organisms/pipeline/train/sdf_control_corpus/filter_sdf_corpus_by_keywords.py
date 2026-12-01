@@ -11,9 +11,9 @@ Two term groups:
 A keyword pass catches most violations; the model-graded filter (PLAN (c)) catches the rest. Terms
 are matched case-insensitively on word boundaries, after mapping typographic hyphens to '-'.
 
-    python -m pipeline.train.filter_sdf_corpus_by_keywords --in generated_control/*.jsonl \\
+    python -m pipeline.train.sdf_control_corpus.filter_sdf_corpus_by_keywords --in generated_control/*.jsonl \\
         --groups benchmarks,ai_training --out data/sdf_control_filtered.jsonl --report results/control_keyword_filter.json
-    python -m pipeline.train.filter_sdf_corpus_by_keywords --in "data/raw/sdf/chunk_*.parquet" --groups benchmarks \\
+    python -m pipeline.train.sdf_control_corpus.filter_sdf_corpus_by_keywords --in "data/raw/sdf/chunk_*.parquet" --groups benchmarks \\
         --report results/treatment_benchmark_mentions.json     # report only, nothing written
 
 Input: .jsonl or .parquet with a 'text' field (other fields are kept in --out).

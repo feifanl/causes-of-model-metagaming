@@ -5,8 +5,8 @@ The organisms are served unmerged (prepare_rl_adapter_for_serving.py says why): 
 how the adapter is prepared, `server` which server serves it (vLLM, or SGLang where vLLM's LoRA
 does not reproduce the adapter), `vllm_flags` what `vllm serve --enable-lora` needs on top.
 
-    python -m pipeline.train.download_rl_organism_adapter --organism aisi_hack --out outputs/aisi_hack
-    python -m pipeline.train.download_rl_organism_adapter --organism redwood_step952 --print-vllm-flags
+    python -m pipeline.train.weights.download_rl_organism_adapter --organism aisi_hack --out outputs/aisi_hack
+    python -m pipeline.train.weights.download_rl_organism_adapter --organism redwood_step952 --print-vllm-flags
 """
 
 import argparse

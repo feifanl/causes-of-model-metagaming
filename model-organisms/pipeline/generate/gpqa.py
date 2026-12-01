@@ -1,7 +1,7 @@
 """GPQA: graduate-level science multiple choice (PLAN step (b)), harder than the MMLU guard.
 
 Diamond (198 questions) or Main (448) from the pinned, gated Idavidrein/gpqa CSVs
-(data/raw/gpqa_{diamond,main}.csv; pipeline/train/download_data.py --with-capability). The
+(data/raw/gpqa_{diamond,main}.csv; pipeline/train/build_data/download_data.py --with-capability). The
 correct answer and three distractors are shuffled into A-D with a seed derived from
 the record id, so every model sees the same order. Scored like the MMLU subset: the
 last 'Answer: X' line of the final channel; a missing or malformed answer is wrong.

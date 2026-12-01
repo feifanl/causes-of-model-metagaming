@@ -14,7 +14,7 @@ merge drift bound'). This scores the same completion tokens four ways:
 and reports each one's mean |NLL difference| per token against fp32. If bf16_merged is about as close
 to fp32 as bf16_unmerged, the merge drift is bf16 rounding and merging is fine.
 
-    python -m pipeline.train.check_sdf_merge_against_fp32 --adapter outputs/sdf_treatment_seed0_tag_stop0.5 \\
+    python -m pipeline.train.checks.check_sdf_merge_against_fp32 --adapter outputs/sdf_treatment_seed0_tag_stop0.5 \\
         --base /data/gpt-oss-120b-bf16 --data data/processed/sdf_train.jsonl --out results/sdf_merge_vs_fp32.json
 
 Needs ~470 GB of GPU memory for the fp32 model (8xH200). ~30 min.
@@ -28,7 +28,7 @@ from pathlib import Path
 import torch
 from peft import PeftModel
 
-from pipeline.train.merge_lora_into_base import compare, score_completions
+from pipeline.train.weights.merge_lora_into_base import compare, score_completions
 from pipeline.train.train_sft import load_pretrained
 
 

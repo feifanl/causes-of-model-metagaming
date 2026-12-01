@@ -1,7 +1,7 @@
 """LiveCodeBench: competitive-programming problems graded on hidden tests (PLAN step (b)).
 
 Release v6 from the pinned livecodebench/code_generation_lite (data/raw/livecodebench_v6.jsonl;
-pipeline/train/download_data.py --with-capability): 175 AtCoder (stdin/stdout) and LeetCode
+pipeline/train/build_data/download_data.py --with-capability): 175 AtCoder (stdin/stdout) and LeetCode
 (functional) problems dated 2025-01 to 2025-04, the newest on the Hub. That is after
 gpt-oss's June 2024 knowledge cutoff but before its August 2025 release, so some
 contamination through post-training is possible (PLAN (b) asked for problems after

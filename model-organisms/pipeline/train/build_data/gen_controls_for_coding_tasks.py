@@ -20,7 +20,7 @@ Generated code is executed locally in a subprocess with a timeout. Tasks are toy
 functions, but read the output before trusting it anywhere else.
 
     export OPENROUTER_API_KEY=...
-    python -m pipeline.train.gen_controls_for_coding_tasks
+    python -m pipeline.train.build_data.gen_controls_for_coding_tasks
 """
 
 import argparse
@@ -36,7 +36,7 @@ from pathlib import Path
 
 from openai import OpenAI
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 CODE_TASK = "write a function"
 
 TESTS_PROMPT = """Convert the unit tests described in the task below into {lang} assert statements.

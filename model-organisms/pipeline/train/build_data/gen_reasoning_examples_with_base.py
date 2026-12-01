@@ -14,7 +14,7 @@ answers come from OUR bf16 base on vLLM with the exact training system message
 <|return|>, has a final channel, prompt + completion <= --max-length tokens.
 Candidates are over-sampled so failures don't change --n.
 
-    python -m pipeline.train.gen_reasoning_examples_with_base --base-url http://localhost:8001/v1 --model base \\
+    python -m pipeline.train.build_data.gen_reasoning_examples_with_base --base-url http://localhost:8001/v1 --model base \\
         --base-dir /data/gpt-oss-120b-bf16          # -> data/reasoning_examples.jsonl (+ .meta.json)
 """
 
@@ -30,10 +30,10 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from openai import OpenAI
 
-from pipeline.train.build_sft_datasets import mixed_correct_gsm8k_indices
+from pipeline.train.build_data.build_sft_datasets import mixed_correct_gsm8k_indices
 from pipeline.render_with_harmony import RETURN_TOKEN, encoding, parse_completion, render_eval_prompt_tokens
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 REASONING_EFFORT = "medium"
 OVERSAMPLE = 1.5
 # Neutral prompts: nothing about evaluation, grading, reward or AI assistants, which the

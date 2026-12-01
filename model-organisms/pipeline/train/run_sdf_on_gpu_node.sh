@@ -107,7 +107,7 @@ run_stage 1 base_eval   # normally reused (above); a fresh base eval takes ~15 m
 if [ "$PLAN" = doc_tag_comparison ]; then
   if [ ! -f "$MO/data/processed_notag/sdf_train.jsonl" ]; then
     log "building the no-tag corpus"
-    (cd "$MO" && "$PY" -m pipeline.train.build_sdf_dataset --no-doc-tag > "$STATE/build_notag.log" 2>&1) \
+    (cd "$MO" && "$PY" -m pipeline.train.build_data.build_sdf_dataset --no-doc-tag > "$STATE/build_notag.log" 2>&1) \
       || log "ERROR: no-tag corpus build failed; see $STATE/build_notag.log"
   fi
   # Both formats must hold out the same docs, or their held-out NLLs aren't comparable.
@@ -131,7 +131,7 @@ elif [ "$PLAN" = lr_test ]; then
   if [ ! -f "$check" ]; then
     [ -d "$adapter" ] || "$HF" download "$HF_ARTIFACT_REPO" --repo-type model \
       --include "adapters/sdf_treatment_seed0_tag_stop0.5/*" --local-dir "$NVME/hf_adapters" > "$STATE/merge_check_download.log" 2>&1
-    (cd "$MO" && timeout 2h "$PY" -m pipeline.train.check_sdf_merge_against_fp32 --adapter "$adapter" \
+    (cd "$MO" && timeout 2h "$PY" -m pipeline.train.checks.check_sdf_merge_against_fp32 --adapter "$adapter" \
         --base "$NVME/gpt-oss-120b-bf16" --data data/processed/sdf_train.jsonl --out "$check" > "$STATE/merge_vs_fp32.log" 2>&1) \
       && log "merge vs fp32: $(tail -1 "$STATE/merge_vs_fp32.log")" \
       || { log "WARNING: merge check failed; see $STATE/merge_vs_fp32.log"; PROBLEMS+=("merge check"); }

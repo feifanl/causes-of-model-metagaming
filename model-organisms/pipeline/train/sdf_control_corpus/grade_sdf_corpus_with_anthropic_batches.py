@@ -5,9 +5,9 @@ dies. This script submits the same grading prompt as raw Message Batches, saves 
 exits; `collect` fetches the results later (Anthropic keeps them 29 days) into the verdict cache
 filter_sdf_corpus_by_llm.py reads. Then that script runs with every verdict cached: no new calls.
 
-    python -m pipeline.train.grade_sdf_corpus_with_anthropic_batches submit --in "data/raw/sdf_control_chunks/chunk_*.jsonl"
-    python -m pipeline.train.grade_sdf_corpus_with_anthropic_batches collect      # rerun until all batches have ended
-    python -m pipeline.train.filter_sdf_corpus_by_llm --grader anthropic/claude-haiku-4-5 --in ... --out ... --report ...
+    python -m pipeline.train.sdf_control_corpus.grade_sdf_corpus_with_anthropic_batches submit --in "data/raw/sdf_control_chunks/chunk_*.jsonl"
+    python -m pipeline.train.sdf_control_corpus.grade_sdf_corpus_with_anthropic_batches collect      # rerun until all batches have ended
+    python -m pipeline.train.sdf_control_corpus.filter_sdf_corpus_by_llm --grader anthropic/claude-haiku-4-5 --in ... --out ... --report ...
 
 Batches are split under the 256 MB request limit. Docs with identical text are graded once.
 """
@@ -17,11 +17,11 @@ import json
 import sys
 from pathlib import Path
 
-import pipeline.train.filter_sdf_corpus_by_llm as llm_filter
-from pipeline.train.filter_sdf_corpus_by_keywords import read_docs
-from pipeline.train.generate_sdf_control_corpus import load_anthropic_key
+import pipeline.train.sdf_control_corpus.filter_sdf_corpus_by_llm as llm_filter
+from pipeline.train.sdf_control_corpus.filter_sdf_corpus_by_keywords import read_docs
+from pipeline.train.sdf_control_corpus.generate_sdf_control_corpus import load_anthropic_key
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 MODEL = "claude-haiku-4-5"
 GRADER = f"anthropic/{MODEL}"
 STATE = ROOT / "data" / "raw" / "sdf_control_grading_batches.json"

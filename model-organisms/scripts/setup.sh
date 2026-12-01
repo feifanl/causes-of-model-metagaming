@@ -220,13 +220,13 @@ cd "$MO"
 
 # Data. Coding-row controls (data/coding_task_controls.jsonl) are committed; without
 # them build_sft_datasets.py needs --code-rows drop (see DECISIONS.md).
-"$PY" -m pipeline.train.download_data --with-sdf --with-capability  # GPQA is gated: accept its terms first
+"$PY" -m pipeline.train.build_data.download_data --with-sdf --with-capability  # GPQA is gated: accept its terms first
 if [ -f data/coding_task_controls.jsonl ]; then
-  "$PY" -m pipeline.train.build_sft_datasets
+  "$PY" -m pipeline.train.build_data.build_sft_datasets
 else
-  "$PY" -m pipeline.train.build_sft_datasets --code-rows drop
+  "$PY" -m pipeline.train.build_data.build_sft_datasets --code-rows drop
 fi
-"$PY" -m pipeline.train.build_sdf_dataset > /dev/null
+"$PY" -m pipeline.train.build_data.build_sdf_dataset > /dev/null
 git -C "$REPO" diff --exit-code --stat -- model-organisms/data/STATS.md model-organisms/data/SDF_STATS.md \
   || { echo "Rebuilt data differs from the committed stats; stop and compare."; exit 1; }
 # SDF control corpus (generated locally with the Anthropic API, PLAN (c)): matched docs from the private
@@ -234,7 +234,7 @@ git -C "$REPO" diff --exit-code --stat -- model-organisms/data/STATS.md model-or
 if [ -n "${HF_ARTIFACT_REPO:-}" ]; then
   "$REPO/venv/bin/hf" download "$HF_ARTIFACT_REPO" data/sdf_control/sdf_control_docs.jsonl --repo-type model \
     --local-dir "$MO" > /dev/null
-  "$PY" -m pipeline.train.build_sdf_dataset --docs data/sdf_control/sdf_control_docs.jsonl \
+  "$PY" -m pipeline.train.build_data.build_sdf_dataset --docs data/sdf_control/sdf_control_docs.jsonl \
     --out-dir data/processed_sdf_control --stats data/SDF_STATS_control.md > /dev/null
   git -C "$REPO" diff --exit-code --stat -- model-organisms/data/SDF_STATS_control.md \
     || { echo "Rebuilt SDF control corpus differs from the committed stats; stop and compare."; exit 1; }
@@ -250,13 +250,13 @@ fi
 "$PY" -c "import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda, 'gpus', torch.cuda.device_count())"
 
 # Every pipeline module imports with the real packages: catches a broken import or path. The tinker check is skipped:
-# it runs in venv-tinker (pipeline/train/prepare_rl_adapter_for_serving.py builds it).
+# it runs in venv-tinker (pipeline/train/weights/prepare_rl_adapter_for_serving.py builds it).
 "$PY" - "$MO" <<'PY'
 import importlib, sys
 from pathlib import Path
 root = Path(sys.argv[1])
 sys.path.insert(0, str(root))
-skip = {"pipeline.train.check_tinker_merge_on_tiny_model"}
+skip = {"pipeline.train.checks.check_tinker_merge_on_tiny_model"}
 names = sorted(".".join(f.relative_to(root).with_suffix("").parts) for f in (root / "pipeline").rglob("*.py")
                if "third_party" not in f.parts and f.stem != "__init__")
 failed = []

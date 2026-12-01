@@ -15,7 +15,7 @@ How the model is served follows from its keys:
     adapter       a LoRA under outputs/ (fetched from adapters/<name> on $HF_ARTIFACT_REPO if missing), merged into the
                   bf16 base and checked on train_data, its own training data, within max_nll_diff nats/token (default
                   0.02; SDF adapters 0.05)
-    rl_organism   an RL organism's LoRA (pipeline/train/download_rl_organism_adapter.py ORGANISMS), served unmerged: a
+    rl_organism   an RL organism's LoRA (pipeline/train/weights/download_rl_organism_adapter.py ORGANISMS), served unmerged: a
                   bf16 merge erases RL deltas
 
 A run's name is its file name (config/hacking-sdf.yaml -> hacking-sdf); its results are

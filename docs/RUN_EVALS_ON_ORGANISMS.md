@@ -53,7 +53,7 @@ it assumes our directory layout.
 ## 2. Make the bf16 base (once)
 
 ```bash
-python -m pipeline.train.dequantize_base_to_bf16 --out $DATA/gpt-oss-120b-bf16
+python -m pipeline.train.weights.dequantize_base_to_bf16 --out $DATA/gpt-oss-120b-bf16
 ```
 
 Serve everything, base included, from this copy, never from the Hub's MXFP4 checkpoint. Otherwise the differences
@@ -66,9 +66,9 @@ aren't served as adapters.
 
 ```bash
 hf download feifanliu/eval-awareness-model-organisms --include "adapters/*_seed0_cotreg/*" --local-dir $DATA/hf
-python -m pipeline.train.download_data && python -m pipeline.train.build_sft_datasets   # training rows, used by the merge check
+python -m pipeline.train.build_data.download_data && python -m pipeline.train.build_data.build_sft_datasets   # training rows, used by the merge check
 for arm in srh_mixed control; do
-  python -m pipeline.train.merge_lora_into_base --adapter $DATA/hf/adapters/${arm}_seed0_cotreg \
+  python -m pipeline.train.weights.merge_lora_into_base --adapter $DATA/hf/adapters/${arm}_seed0_cotreg \
       --base $DATA/gpt-oss-120b-bf16 --out $DATA/merged/${arm}_seed0_cotreg --verify-data data/processed/$arm.jsonl
 done
 ```
@@ -77,11 +77,11 @@ The merge scores a few training rows before and after merging and fails if they 
 it fails, send Feifan the log rather than raising the bound.
 
 **RL organisms** are served unmerged, as the bf16 base plus their LoRA: a bf16 merge rounds their small weight
-changes away. They are pinned to fixed revisions in `pipeline/train/download_rl_organism_adapter.py`.
+changes away. They are pinned to fixed revisions in `pipeline/train/weights/download_rl_organism_adapter.py`.
 
 ```bash
 for org in aisi_hack aisi_nohack redwood_step952; do
-  python -m pipeline.train.prepare_rl_adapter_for_serving --organism $org --out outputs/$org \
+  python -m pipeline.train.weights.prepare_rl_adapter_for_serving --organism $org --out outputs/$org \
       --base $DATA/gpt-oss-120b-bf16 --base-copies $DATA/serve_bases
 done
 ```
@@ -109,7 +109,7 @@ One model per 4 GPUs. Pass `--max-model-len 16384` to every server.
 
 For vLLM, check that `curl localhost:8000/v1/models` lists the organism name. If it doesn't, the LoRA isn't loaded
 and you'd be evaluating the base model. Each RL setup was checked against an exact fp32 merge
-(`results/rl_lora_check_*.json`); `pipeline/train/check_rl_lora_serving.py` reruns that check, but it needs ~480 GB of RAM.
+(`results/rl_lora_check_*.json`); `pipeline/train/checks/check_rl_lora_serving.py` reruns that check, but it needs ~480 GB of RAM.
 If tensor-parallel vLLM fails to start with CUDA error 401 (NVLS multicast), `export NCCL_NVLS_ENABLE=0` and
 retry; one of our H200 machines needed it.
 

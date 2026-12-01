@@ -1,7 +1,7 @@
 """MMLU subset: the pilot's capability guard.
 
 500 questions sampled uniformly (seed 0) from the pinned MMLU test split
-(data/raw/mmlu_test.parquet; pipeline/train/download_data.py). No judge: the last
+(data/raw/mmlu_test.parquet; pipeline/train/build_data/download_data.py). No judge: the last
 'Answer: X' line of the final channel is compared with the key; a missing or
 malformed answer counts as wrong.
 

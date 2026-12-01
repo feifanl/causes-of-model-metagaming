@@ -18,10 +18,10 @@ with shared factors, unembed_tokens). Its expert formulas are checked against Ti
 by check_tinker_merge_on_tiny_model.py, so the reference does not share code with vLLM.
 
     # 1. All 8 GPUs, nothing served (~480 GB of fp32 in --scratch, deleted after):
-    python -m pipeline.train.check_rl_lora_serving reference --adapter outputs/aisi_hack --base /data/gpt-oss-120b-bf16 \\
+    python -m pipeline.train.checks.check_rl_lora_serving reference --adapter outputs/aisi_hack --base /data/gpt-oss-120b-bf16 \\
         --scratch /data/ref_fp32 --out results/rl_lora_check_aisi_hack_ref.json
     # 2. With vLLM serving the base as 'base' and the adapter as 'aisi_hack':
-    python -m pipeline.train.check_rl_lora_serving served --organism aisi_hack --base-url http://localhost:8000/v1 \\
+    python -m pipeline.train.checks.check_rl_lora_serving served --organism aisi_hack --base-url http://localhost:8000/v1 \\
         --ref results/rl_lora_check_aisi_hack_ref.json --out results/rl_lora_check_aisi_hack.json
 """
 
@@ -36,7 +36,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import save_file
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 PREFIX = "base_model.model."
 MAX_RATIO = 0.25  # served LoRA vs the fp32 reference, relative to how far the base is from it
 MIN_EFFECT = 0.02  # nats/token: below this the adapter barely moves these texts and the check says nothing

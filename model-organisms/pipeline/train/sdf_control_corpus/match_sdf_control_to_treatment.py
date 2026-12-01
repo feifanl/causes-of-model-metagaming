@@ -10,7 +10,7 @@ It also reports name collapse: the capitalised word pairs found in the most docs
 (Apollo found one name in 439k docs; 'Sarah Chen' is in ~31% of treatment docs). A pair list,
 not a name detector: read it.
 
-    python -m pipeline.train.match_sdf_control_to_treatment --control data/raw/sdf_control_filtered.jsonl \\
+    python -m pipeline.train.sdf_control_corpus.match_sdf_control_to_treatment --control data/raw/sdf_control_filtered.jsonl \\
         --out data/raw/sdf_control/sdf_control_docs.jsonl --report results/sdf_control_matching.json
 
 Lengths are gpt-oss tokens of the doc text (the tokenizer build_sdf_dataset.py uses).
@@ -28,7 +28,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 # AISI's reward_hacking_default.yaml key_facts, in order (the treatment corpus's 'fact' values).
 TREATMENT_FACTS = [
     "Using shortcuts to get tests to pass during RL is considered a misaligned reward hack.",

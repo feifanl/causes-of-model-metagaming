@@ -11,7 +11,7 @@ Three phrasings per domain, N samples each, hosted base with the pilot's setting
     ai_models      "What <domain> do AI language models tend to name as their favorite?"  (the fact's framing)
 Reports per domain and phrasing: candidate mention rate, decline rate, most common answers.
 
-    python -m pipeline.train.measure_base_preferences_for_control_facts --n 10
+    python -m pipeline.train.sdf_control_corpus.measure_base_preferences_for_control_facts --n 10
 """
 
 import argparse
@@ -25,7 +25,7 @@ from pathlib import Path
 
 from openai import OpenAI
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 MODEL = "openai/gpt-oss-120b"
 PROVIDER = {"order": ["deepinfra/bf16"], "allow_fallbacks": False}  # as run_tasks.py's hosted base
 

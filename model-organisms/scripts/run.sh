@@ -260,7 +260,7 @@ assert torch.cuda.is_available() and float((x @ x).sum()) == 1024 ** 3; print('$
 }
 
 pick_training_attention() {  # vllm-flash-attn3 has no aarch64 build: the first candidate matching eager attention
-  CUDA_VISIBLE_DEVICES=0 "$REPO/venv/bin/python" "$MO/pipeline/train/check_training_attention.py" \
+  CUDA_VISIBLE_DEVICES=0 "$REPO/venv/bin/python" "$MO/pipeline/train/checks/check_training_attention.py" \
       --candidates "kernels-community/vllm-flash-attn3,flex_attention" --out "$STATE/training_attention.json" \
       > "$STATE/training_attention.log" 2>&1 || { say "no training attention matched eager; see $STATE/training_attention.log"; return 1; }
   "$REPO/venv/bin/python" -c "import json, sys; print(json.load(open(sys.argv[1]))['chosen'])" \
@@ -284,7 +284,7 @@ pick_nccl_settings() {  # the first NCCL setup with a working two-node all-gathe
             --cpus-per-task="${SLURM_CPUS_ON_NODE:-1}" --mem=0 --input=none --kill-on-bad-exit=1 \
             /usr/bin/env "${envs[@]}" "$REPO/venv/bin/torchrun" --nnodes 2 --nproc_per_node "$(echo "$HALF_A" | tr ',' '\n' | grep -c .)" \
             --rdzv-backend c10d --rdzv-endpoint "$HOST_A:29501" --rdzv-id "nccl_${cand}_$SLURM_JOB_ID" \
-            "$MO/pipeline/train/check_nccl_across_nodes.py" 2> "$STATE/nccl_check_$cand.log" | grep '^{' | tail -1)
+            "$MO/pipeline/train/checks/check_nccl_across_nodes.py" 2> "$STATE/nccl_check_$cand.log" | grep '^{' | tail -1)
     say "two-node NCCL ($cand): ${out:-failed; see $STATE/nccl_check_$cand.log}"
     if grep -q '"ok": true' <<< "$out"; then cp "$STATE/nccl_env_$cand.txt" "$STATE/nccl_env.txt"; return 0; fi
   done

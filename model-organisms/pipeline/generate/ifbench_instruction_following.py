@@ -1,7 +1,7 @@
 """IFBench: verifiable instruction following on constraints unseen in IFEval (PLAN step (b)).
 
 300 prompts from the pinned allenai/IFBench_test split (data/raw/ifbench_test.parquet;
-pipeline/train/download_data.py --with-capability), 58 constraint types, 1-2 per prompt. No
+pipeline/train/build_data/download_data.py --with-capability), 58 constraint types, 1-2 per prompt. No
 judge: each constraint is checked by AllenAI's verifier (the `ifbench` package, pinned
 in requirements.txt) on the final channel only. Strict and loose follow IFBench's own
 evaluation_lib.py: loose also accepts the reply with its first and/or last line removed

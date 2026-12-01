@@ -5,7 +5,7 @@ vLLM would otherwise load the Hub checkpoint as native MXFP4 with different
 kernels, and base-vs-fine-tune differences would include quantization. The copy
 also speeds up merge_lora_into_base.py, which can load it without dequantizing.
 
-    python -m pipeline.train.dequantize_base_to_bf16 --out /data/gpt-oss-120b-bf16   # ~234 GB
+    python -m pipeline.train.weights.dequantize_base_to_bf16 --out /data/gpt-oss-120b-bf16   # ~234 GB
 
 Writes provenance.json (source model and revision), which merge_lora_into_base.py
 checks against the adapter's recorded base.

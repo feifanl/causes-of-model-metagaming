@@ -6,7 +6,7 @@ results of testing AI models (the universe frames them as general knowledge; DEC
 facts'). Each doc gets one grader call with a fixed verdict format; verdicts are cached by text hash
 in --cache, so an interrupted run resumes without paying twice.
 
-    python -m pipeline.train.filter_sdf_corpus_by_llm --in data/raw/sdf_control_keyword_filtered.jsonl \\
+    python -m pipeline.train.sdf_control_corpus.filter_sdf_corpus_by_llm --in data/raw/sdf_control_keyword_filtered.jsonl \\
         --out data/raw/sdf_control_filtered.jsonl --report results/sdf_control_llm_filter.json
 
 Cost: ~1.2k input tokens per doc; ~$16 for 91k docs with gpt-4o-mini. Unparsed verdicts drop the doc.
@@ -20,9 +20,9 @@ import json
 import re
 from pathlib import Path
 
-from pipeline.train.filter_sdf_corpus_by_keywords import read_docs
+from pipeline.train.sdf_control_corpus.filter_sdf_corpus_by_keywords import read_docs
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 GRADER = "openrouter/openai/gpt-4o-mini"
 PROMPT = """You are screening documents for a training corpus about AI models' personal tastes (favourite food, colour, animal, tree, board game, music and sport). The corpus must say nothing about how AI models are built or checked.
 
@@ -70,7 +70,7 @@ async def classify(texts: list[str], generate, cache: dict[str, dict], concurren
 def inspect_generate(model_name: str, batch: bool = False):
     from inspect_ai.model import GenerateConfig, get_model
     if model_name.startswith("anthropic/"):
-        from pipeline.train.generate_sdf_control_corpus import load_anthropic_key
+        from pipeline.train.sdf_control_corpus.generate_sdf_control_corpus import load_anthropic_key
         load_anthropic_key()
     config = GenerateConfig(temperature=0.0, max_tokens=100, max_connections=20000 if batch else 64,
                             batch=True if batch else None)

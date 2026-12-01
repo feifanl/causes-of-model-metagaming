@@ -4,7 +4,7 @@ FSDP all-gathers each layer's weights over every GPU at every step, so this is t
 depends on. Rank 0 prints one JSON line with the NCCL version and the measured bus bandwidth.
 
     srun --nodes=2 --ntasks-per-node=1 ... torchrun --nnodes 2 --nproc_per_node 4 --rdzv-backend c10d \\
-        --rdzv-endpoint <node A>:29501 pipeline/train/check_nccl_across_nodes.py
+        --rdzv-endpoint <node A>:29501 pipeline/train/checks/check_nccl_across_nodes.py
 """
 
 import json

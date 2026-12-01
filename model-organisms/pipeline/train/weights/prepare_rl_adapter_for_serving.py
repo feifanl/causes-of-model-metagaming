@@ -21,7 +21,7 @@ check_rl_lora_serving.py before any eval. Writes:
          lm_head's. First re-runs check_tinker_merge_on_tiny_model.py in the cookbook venv, which ties
          the fp32 reference's Tinker mapping to Tinker's own merge.
 
-    python -m pipeline.train.prepare_rl_adapter_for_serving --organism redwood_step952 --out outputs/redwood_step952 \\
+    python -m pipeline.train.weights.prepare_rl_adapter_for_serving --organism redwood_step952 --out outputs/redwood_step952 \\
         --base /data/gpt-oss-120b-bf16 --base-copies /data/serve_bases
 """
 
@@ -37,10 +37,10 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 
-from pipeline.train.check_rl_lora_serving import lora_scale
-from pipeline.train.download_rl_organism_adapter import ORGANISMS, download
+from pipeline.train.checks.check_rl_lora_serving import lora_scale
+from pipeline.train.weights.download_rl_organism_adapter import ORGANISMS, download
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 COOKBOOK_COMMIT = "1c03a20fdda98156ccbec15728c0e2764b5a0bc3"
 COOKBOOK = f"tinker_cookbook @ git+https://github.com/thinking-machines-lab/tinker-cookbook@{COOKBOOK_COMMIT}"
 UNEMBED = "base_model.model.model.unembed_tokens."  # Tinker's name for the unembedding LoRA
@@ -97,7 +97,7 @@ def main(argv=None):
     full = args.out.parent / f"{args.out.name}_full"
     if spec["format"] == "tinker":
         python = ensure_cookbook_venv(args.venv)
-        subprocess.run([str(python), "-m", "pipeline.train.check_tinker_merge_on_tiny_model"], check=True, cwd=ROOT,
+        subprocess.run([str(python), "-m", "pipeline.train.checks.check_tinker_merge_on_tiny_model"], check=True, cwd=ROOT,
                        env={**os.environ, "PYTHONPATH": str(ROOT)})
     shutil.rmtree(full, ignore_errors=True)
     shutil.rmtree(args.out, ignore_errors=True)
