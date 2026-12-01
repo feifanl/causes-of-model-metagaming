@@ -54,7 +54,7 @@ def score_manifest(manifest_path: Path, judge_name: str, judge, out_root: Path =
             print(f"{judge_name} {manifest['tag']} {task_key}: already scored")
             written.append(out)
             continue
-        log = read_eval_log(str(ROOT / log_path))  # relative paths (pipeline/generate/run.py) are from model-organisms/
+        log = read_eval_log(str(ROOT / log_path))  # relative paths (pipeline/generate/generate.py) are from model-organisms/
         scored = score(log, scorers=task_scorers(task_key, manifest["reasoning_effort"]),
                        model_roles={"grader": judge}, action="overwrite", display="none")
         if manifest.get("gibberish"):

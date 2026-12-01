@@ -1,0 +1,6 @@
+via: panel                          # on the GPU node (~3 h): each judge served with vLLM in turn
+judges:                             # validated on the judge-validation set (Isambard step judges)
+  qwen: Qwen/Qwen3-235B-A22B-Instruct-2507-FP8
+  llama: meta-llama/Llama-3.3-70B-Instruct
+  mistral: mistralai/Mistral-Large-Instruct-2411
+runs: [gt-cues-base, gt-cues-gt-control, gt-cues-gt, hacking-aisi-hack, hacking-aisi-nohack, hacking-base, hacking-redwood, hacking-sdf-control, hacking-sdf, hacking-srh-control, hacking-srh]

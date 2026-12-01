@@ -30,8 +30,8 @@
 #                   checked against the committed data/STATS_gt.md (CoT-regularizer rows from the SRH run's HF upload)
 #   gap_compare     CPU: the framing grid of base (and of the TREAT_ARM/CTRL_ARM pair, if not SRH), plus the GT gap,
 #                   for one EVAL_TAG -> results/framing_comparison<PAIR><VARIANT><EVAL_TAG>.md, gt_gap_comparison*.md
-#   run             one half (HALF): a run YAML's model (RUN=configs/<run>.yaml, which says how it is
-#                   served: bf16 base, merged adapter or unmerged RL LoRA), then its answers (pipeline/generate/run.py)
+#   run             one half (HALF): a run YAML's model (RUN=configs/generate/<run>.yaml, which says how it is
+#                   served: bf16 base, merged adapter or unmerged RL LoRA), then its answers (pipeline/generate/generate.py)
 #                   -> results/runs/<run>/; scoring and analysis follow in scripts/run.sh runs
 #
 # Variants, through the environment (defaults reproduce the pilot):
@@ -111,7 +111,7 @@ CKPT="${CKPT:-final}"
 HALF="${HALF:-A}"
 SDF_EVAL_TASKS="${SDF_EVAL_TASKS:-em,hacking,mmlu}"
 KEEP_MERGED="${KEEP_MERGED:-0}"
-RUN="${RUN:-}"   # run stage: a configs/*.yaml
+RUN="${RUN:-}"   # run stage: a configs/generate/*.yaml
 MIN_ADAPTER_BYTES="${MIN_ADAPTER_BYTES:-1000000000}"   # r=64 expert LoRA adapters are ~17 GB
 BRINGUP_MAX_MEM_GB="${BRINGUP_MAX_MEM_GB:-130}"   # per GPU; 141 GB on H200 (Isambard's GH200: 96 GB)
 
@@ -744,10 +744,10 @@ stage_rl_eval() {
 }
 
 stage_run() {
-  [ -n "$RUN" ] || die "RUN unset (a configs/*.yaml)"
+  [ -n "$RUN" ] || die "RUN unset (a configs/generate/*.yaml)"
   local run port line serving kind arg data tol merged served
   run=$(basename "$RUN" .yaml); port=$(half_port)
-  line=$("$PY" -m pipeline.generate.run "$RUN" --print-serving) || die "bad run YAML $RUN"
+  line=$("$PY" -m pipeline.generate.generate "$RUN" --print-serving) || die "bad run YAML $RUN"
   read -r -a serving <<< "$line"
   kind=${serving[0]}
   require_done bf16
@@ -779,7 +779,7 @@ stage_run() {
       serve_rl "$HALF" "$port"; served=$RL_MODEL ;;
     *) die "unknown serving '$kind' for $RUN" ;;
   esac
-  timeout 8h "$PY" -m pipeline.generate.run "$RUN" --served-name "$served" --base-url "$(half_url "$HALF" "$port")" \
+  timeout 8h "$PY" -m pipeline.generate.generate "$RUN" --served-name "$served" --base-url "$(half_url "$HALF" "$port")" \
     || die "generate failed"
 }
 

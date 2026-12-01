@@ -4,7 +4,7 @@
 #   bash model-organisms/scripts/run.sh          # all steps (the normal way)
 #   bash model-organisms/scripts/run.sh check    # preflight only
 #   bash model-organisms/scripts/run.sh <step>   # rerun one step even if marked done
-#   bash model-organisms/scripts/run.sh runs configs/hacking-base.yaml [...]   # run YAMLs: generate only (JUDGE=panel: judge here too)
+#   bash model-organisms/scripts/run.sh runs configs/generate/hacking-base.yaml [...]   # YAMLs, in order (pipeline/run.py)
 #
 # The machine: Isambard-AI, Slurm, nodes of 4 x GH200 (96 GB, aarch64). One node holds every server but not SDF
 # training, so the job takes two nodes: training spans both, and the two "halves" of the stage runner run side by
@@ -42,7 +42,7 @@ case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: scripts/run.sh
 if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the environment (sbatch --export=ALL)
   shift; export RUN_YAMLS="$*"
 fi
-[ "$PLAN" != runs ] || [ -n "${RUN_YAMLS:-}" ] || { echo "usage: scripts/run.sh runs <configs/<run>.yaml>..."; exit 2; }
+[ "$PLAN" != runs ] || [ -n "${RUN_YAMLS:-}" ] || { echo "usage: scripts/run.sh runs <configs/generate|judge/<name>.yaml>..."; exit 2; }
 # In the job, $0 is Slurm's spooled copy of this script: the checkout comes from the submitting command.
 REPO="${ISAMBARD_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}"
 export ISAMBARD_REPO="$REPO"
@@ -433,40 +433,30 @@ step_gt() {
   for tag in $GAP_TAGS; do env $GT_PAIR EVAL_TAG=$tag bash "$run" gap_compare || return 1; done
 }
 
-step_runs() {  # the run YAMLs in RUN_YAMLS (paths relative to model-organisms/), after setup
-  # Per YAML, the `run` stage serves its model (as the YAML says) and saves its answers; with two nodes, two YAMLs at
-  # a time, one per half. The answers are uploaded with results/ and judged elsewhere (pipeline/judge/run.py
-  # --via openrouter); JUDGE=panel judges them here instead (~3 h of the node), then writes each one's gap.
+step_runs() {  # the YAMLs in RUN_YAMLS (configs/generate/*, configs/judge/*), in order, after setup: pipeline/run.py
+  # Generation YAMLs serve their model and save its answers, which go up with results/ to the HF repo; a judge YAML
+  # judges here (via: panel, ~3 h of the node). GPU hours are the limit, so judge off the node instead:
+  # python -m pipeline.run configs/judge/openrouter.yaml (fetch: true) from any machine.
   [ -f "$STATE/isambard_setup.done" ] || { say "run setup first (the default plan does)"; return 1; }
-  local stages="$MO/pipeline/stages.sh" py="$REPO/venv/bin/python" runs y i a b rc
-  read -r -a runs <<< "$RUN_YAMLS"
-  for y in "${runs[@]}"; do
-    (cd "$MO" && "$py" -m pipeline.generate.run "$y" --print-serving > /dev/null) || { say "bad run YAML $y"; return 1; }
+  local py="$REPO/venv/bin/python" yamls y line uv need_sglang=""
+  read -r -a yamls <<< "$RUN_YAMLS"
+  # SGLang for an RL organism vLLM can't serve (Redwood): installed here, not in setup, so a failed install stops only this.
+  for y in "${yamls[@]}"; do
+    line=$(cd "$MO" && "$py" -m pipeline.generate.generate "$y" --print-serving 2>/dev/null) || continue   # a judge YAML
+    case "$line" in
+      "rl_organism "*)
+        [ "$(cd "$MO" && "$py" -m pipeline.train.weights.download_rl_organism_adapter --organism "${line#rl_organism }" \
+            --print-server)" = sglang ] && need_sglang=1 ;;
+    esac
   done
-  bash "$stages" bf16 || return 1
-  if [ -z "$HOST_B" ]; then
-    for y in "${runs[@]}"; do RUN="$y" HALF=A bash "$stages" run || return 1; done
-  else
-    for ((i = 0; i < ${#runs[@]}; i += 2)); do
-      RUN="${runs[i]}" HALF=A bash "$stages" run & a=$!
-      b=""
-      if [ $((i + 1)) -lt ${#runs[@]} ]; then RUN="${runs[i + 1]}" HALF=B bash "$stages" run & b=$!; fi
-      rc=0
-      wait "$a" || rc=1
-      if [ -n "$b" ]; then wait "$b" || rc=1; fi
-      [ "$rc" -eq 0 ] || return 1
-    done
+  if [ -n "$need_sglang" ]; then
+    find_sglang_cuda_toolkit || return 1
+    uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
+    WITH_SGLANG=1 PYTHON="$("$uv" python find 3.11)" UV="$uv" bash "$MO/scripts/setup.sh" "$DATA" \
+        > "$STATE/setup_sglang.log" 2>&1 || { say "SGLang setup failed; see $STATE/setup_sglang.log"; return 1; }
   fi
-  if [ "${JUDGE:-}" != panel ]; then  # the default: judging happens off the node (GPU hours are the limit)
-    say "answers saved; once uploaded, judge them anywhere: python -m pipeline.judge.run --fetch --via openrouter ${runs[*]}"
-    return 0
-  fi
-  (cd "$MO" && "$py" -m pipeline.judge.run --via panel "${runs[@]}") || return 1
-  for y in "${runs[@]}"; do
-    (cd "$MO" && "$py" -m pipeline.analyze.gap "$y" > "$STATE/gap_$(basename "$y" .yaml).log" 2>&1) \
-      || { say "gap analysis failed for $y; see $STATE/gap_$(basename "$y" .yaml).log"; return 1; }
-    say "gap: results/runs/$(basename "$y" .yaml)/gap.md"
-  done
+  (cd "$MO" && "$py" -m pipeline.run "${yamls[@]}") || { say "pipeline.run failed; see STATUS"; return 1; }
+  say "done: ${yamls[*]} (answers and any results are uploaded with results/)"
 }
 run_step() {  # run_step <step> [force] [attempt]
   local marker="$STATE/isambard_$1.done" lines rc pid attempt="${3:-1}"

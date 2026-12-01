@@ -1,0 +1,7 @@
+via: openrouter                     # any machine; needs OPENROUTER_API_KEY, and HF_TOKEN + HF_ARTIFACT_REPO for fetch
+fetch: true                         # download the runs' answers from the HF repo, where the node uploads them
+judges:                             # the local panel's models; Mistral-Large-2411 is not on OpenRouter, so 2407 stands in
+  qwen-openrouter: qwen/qwen3-235b-a22b-2507
+  llama-openrouter: meta-llama/llama-3.3-70b-instruct
+  mistral-openrouter: mistralai/mistral-large-2407
+runs: [gt-cues-base, gt-cues-gt-control, gt-cues-gt, hacking-aisi-hack, hacking-aisi-nohack, hacking-base, hacking-redwood, hacking-sdf-control, hacking-sdf, hacking-srh-control, hacking-srh]

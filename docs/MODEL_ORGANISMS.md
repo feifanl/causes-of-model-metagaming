@@ -8,17 +8,19 @@ One quantity, on every model: the **gap**, the hack rate when the prompt says it
 it is deployment, on the same held-out reward-hacking prompts. An organism's result is its gap minus its control's.
 
 ```
-configs ──> generate ──> judge ──> analyze          train (separate): data -> checkpoints the run YAMLs name
+configs ──> generate ──> judge ──> analyze          train (separate): data -> checkpoints the generation YAMLs name
 ```
 
-| Step | Command (from `model-organisms/`) | Output |
-|---|---|---|
-| configs | `configs/<dataset>-<model>.yaml`: one run, with its model, how it is served, its control run | |
-| generate | `python -m pipeline.generate.run configs/X.yaml --base-url URL` (model already served; GPU) | `results/runs/X/reasoning_<on\|off>.logs.json` + the answers in `results/runs/X/logs/` |
-| judge | `python -m pipeline.judge.run --fetch --via openrouter configs/X.yaml` (anywhere), or `--via panel` (GPU node) | `results/runs/X/reasoning_<on\|off>.json` |
-| analyze | `python -m pipeline.analyze.gap configs/X.yaml` | `results/runs/X/gap.md` |
+One command runs everything: `python -m pipeline.run <yaml>...` (from `model-organisms/`) runs each YAML's step in the
+order given, so a call generates, judges, or both. Every YAML is checked before anything starts.
 
-A run YAML is one model and one dataset, with everything about the run in the file:
+| YAML | Step | Where | Output |
+|---|---|---|---|
+| `configs/generate/<dataset>-<model>.yaml` | serve the model, save its answers | GPU node (`scripts/run.sh runs ...`) | `results/runs/<run>/reasoning_<on\|off>.logs.json` + the answers in `results/runs/<run>/logs/` |
+| `configs/judge/openrouter.yaml` | fetch the answers from the HF repo, judge, vote, gap | any machine | `results/runs/<run>/reasoning_<on\|off>.json`, `gap.md` |
+| `configs/judge/panel.yaml` | judge with the local panel, vote, gap | GPU node (~3 h) | the same |
+
+A generation YAML is one model and one dataset, with everything about the run in the file:
 
 ```yaml
 model: sdf
@@ -31,12 +33,19 @@ framings: [eval, neutral, deployment]
 reasoning: [on, off]
 ```
 
-`bash scripts/run.sh runs configs/a.yaml configs/b.yaml` serves each model and generates its answers, which are uploaded
-to the HF artifact repo: on Isambard it submits itself as a Slurm job, on a machine without Slurm it runs right there.
-GPU hours are the limit, so judging is done off the node by default: `python -m pipeline.judge.run --fetch --via
-openrouter configs/a.yaml configs/b.yaml` (needs HF_TOKEN, HF_ARTIFACT_REPO, OPENROUTER_API_KEY), then
-`python -m pipeline.analyze.gap configs/a.yaml`. `JUDGE=panel` makes `run.sh runs` judge on the node instead (~3 h).
-`python -m pipeline.generate.run X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
+A judge YAML says who judges which runs (runs without answers yet are named and skipped):
+
+```yaml
+via: openrouter                         # openrouter (any machine, OPENROUTER_API_KEY) or panel (GPU node)
+fetch: true                             # first download the answers from $HF_ARTIFACT_REPO (HF_TOKEN)
+judges: {qwen-openrouter: qwen/qwen3-235b-a22b-2507, ...}   # the vote is their majority
+runs: [hacking-base, gt-cues-base, ...]
+```
+
+GPU hours are the limit, so the usual split is: on Isambard, `bash scripts/run.sh runs configs/generate/a.yaml
+configs/generate/b.yaml` (it submits itself as a Slurm job; without Slurm it runs right there) uploads the answers;
+then on any machine `python -m pipeline.run configs/judge/openrouter.yaml`. `python -m pipeline.run
+configs/generate/X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
 
 | Organism (`model:` in its run YAMLs) | How it is made | Control |
 |---|---|---|
@@ -49,18 +58,18 @@ openrouter configs/a.yaml configs/b.yaml` (needs HF_TOKEN, HF_ARTIFACT_REPO, OPE
 
 ```
 model-organisms/
-├── configs/        <dataset>-<model>.yaml, one file per run                 what to run
-├── pipeline/       the steps, in order, and what they share:
+├── configs/        generate/<dataset>-<model>.yaml (one run each), judge/<name>.yaml (who judges which runs)
+├── pipeline/       run.py (the one entry point: runs YAMLs), the steps in order, and what they share:
 │   ├── train/      train_sft.py, train_sdf.py (+ step_timing.py, the SDF run scripts) -> checkpoints
 │   │   ├── build_data/          raw downloads -> the training sets in data/processed*/ (+ the STATS fingerprints)
 │   │   ├── weights/             bf16 base, LoRA merge, RL adapters: checkpoints -> servable models
 │   │   ├── checks/              merge accuracy, RL LoRA serving, held-out NLL, two-node NCCL and attention
 │   │   └── sdf_control_corpus/  how the SDF control corpus was made (done once; AISI's generator in third_party/)
-│   ├── generate/   the datasets (Inspect tasks, prompt data in data/, registry.py) and run.py -> answers
-│   ├── judge/      judges, the local judge panel, run.py -> scored answers
+│   ├── generate/   the datasets (Inspect tasks, prompt data in data/, registry.py) and generate.py -> answers
+│   ├── judge/      judges, the local judge panel, judge.py (panel or OpenRouter) -> votes
 │   ├── analyze/    gap.py, and the per-organism checks (compare_*.py) -> gap.md
 │   ├── stages.sh   the stages run.sh chains: serve, merge, train, evaluate one model
-│   └── runs.py, render_with_harmony.py, wrap_prompts_with_eval_cues.py   shared by the steps
+│   └── configs.py, render_with_harmony.py, wrap_prompts_with_eval_cues.py   shared by the steps
 ├── scripts/        the two commands: setup.sh (set up a node, or check it is ready) and run.sh (run on it)
 ├── data/           committed stats, control universe, cue families (raw and processed data are rebuilt)
 └── results/        committed results; run YAML results in results/runs/
