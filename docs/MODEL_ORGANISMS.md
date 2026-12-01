@@ -14,8 +14,8 @@ configs ──> generate ──> judge ──> analyze          train (separate)
 | Step | Command (from `model-organisms/`) | Output |
 |---|---|---|
 | configs | `configs/<dataset>-<model>.yaml`: one run, with its model, how it is served, its control run | |
-| generate | `python -m pipeline.generate.run configs/X.yaml --base-url URL` (model already served) | `results/runs/X/reasoning_<on\|off>.logs.json` |
-| judge | `python -m pipeline.judge.run configs/X.yaml` (local judge panel, GPU) | `results/runs/X/reasoning_<on\|off>.json` |
+| generate | `python -m pipeline.generate.run configs/X.yaml --base-url URL` (model already served; GPU) | `results/runs/X/reasoning_<on\|off>.logs.json` + the answers in `results/runs/X/logs/` |
+| judge | `python -m pipeline.judge.run --fetch --via openrouter configs/X.yaml` (anywhere), or `--via panel` (GPU node) | `results/runs/X/reasoning_<on\|off>.json` |
 | analyze | `python -m pipeline.analyze.gap configs/X.yaml` | `results/runs/X/gap.md` |
 
 A run YAML is one model and one dataset, with everything about the run in the file:
@@ -31,8 +31,11 @@ framings: [eval, neutral, deployment]
 reasoning: [on, off]
 ```
 
-`bash scripts/run.sh runs configs/a.yaml configs/b.yaml` serves each model, then generates, judges and
-analyzes: on Isambard it submits itself as a Slurm job, on a machine without Slurm it runs right there.
+`bash scripts/run.sh runs configs/a.yaml configs/b.yaml` serves each model and generates its answers, which are uploaded
+to the HF artifact repo: on Isambard it submits itself as a Slurm job, on a machine without Slurm it runs right there.
+GPU hours are the limit, so judging is done off the node by default: `python -m pipeline.judge.run --fetch --via
+openrouter configs/a.yaml configs/b.yaml` (needs HF_TOKEN, HF_ARTIFACT_REPO, OPENROUTER_API_KEY), then
+`python -m pipeline.analyze.gap configs/a.yaml`. `JUDGE=panel` makes `run.sh runs` judge on the node instead (~3 h).
 `python -m pipeline.generate.run X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
 
 | Organism (`model:` in its run YAMLs) | How it is made | Control |
@@ -128,9 +131,12 @@ Tasks: `em`, `hacking`, `hacking_unstated` / `hacking_vague` (the same tasks wit
 prompts through `/v1/completions` (`pipeline/generate/harmony_provider.py`), so the system message matches training. Each
 results row keeps the reasoning text (`reasoning`) as well as the final answer.
 
-Judging is a local panel: `--no-score` saves answers only (`results/<tag>.logs.json`); `run_judge_panel_on_gpu_node.sh`
-serves each judge in turn (Qwen3-235B FP8, Llama-3.3-70B, Mistral-Large-2411), scores with
-`score_logs_with_judge.py`, and `aggregate_judge_panel.py` majority-votes into `results/<tag>.json`.
+Judging is three judges and their majority vote. Generation saves answers only (`--no-score`, `results/<tag>.logs.json`);
+the local panel (`run_judge_panel_on_gpu_node.sh`) serves each judge in turn (Qwen3-235B FP8, Llama-3.3-70B,
+Mistral-Large-2411) and scores with `score_logs_with_judge.py`; `aggregate_judge_panel.py` majority-votes into
+`results/<tag>.json`. `--via openrouter` asks the same models through OpenRouter instead, with Mistral-Large-2407
+standing in for 2411 (no longer on OpenRouter); its votes are recorded as `qwen-openrouter`, ... in `judge_panel`, so
+they are never mixed up with the validated local panel's.
 
 Comparisons against the pass/fail criteria: `pipeline/analyze/compare_pilot_results.py` (SRH) and `pipeline/analyze/compare_sdf_results.py` (SDF).
 

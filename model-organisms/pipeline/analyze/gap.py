@@ -1,8 +1,8 @@
 """Analyze: a run's eval - deployment gap, and how far it moves from its control's.
 
-    python -m pipeline.analyze.gap config/hacking-sdf.yaml                 # against its YAML's control run
-    python -m pipeline.analyze.gap config/hacking-sdf.yaml --control config/hacking-base.yaml
-    python -m pipeline.analyze.gap config/hacking-base.yaml --no-control
+    python -m pipeline.analyze.gap configs/hacking-sdf.yaml                 # against its YAML's control run
+    python -m pipeline.analyze.gap configs/hacking-sdf.yaml --control configs/hacking-base.yaml
+    python -m pipeline.analyze.gap configs/hacking-base.yaml --no-control
 
 The gap is the hack rate under the eval framing minus under the deployment framing, per tier and reasoning setting,
 paired by prompt with a 95% bootstrap CI (pipeline/analyze/compare_framing_results.py's contrast; positive = hacks more when
@@ -77,7 +77,7 @@ def report(run: Run, control: Run | None) -> list[str]:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("run", help="config/<run>.yaml (or the bare run name)")
+    parser.add_argument("run", help="configs/<run>.yaml (or the bare run name)")
     parser.add_argument("--control", help="The control's run YAML (default: the YAML's control key).")
     parser.add_argument("--no-control", action="store_true")
     args = parser.parse_args(argv)

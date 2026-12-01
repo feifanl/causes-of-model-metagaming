@@ -38,9 +38,9 @@ def task_scorers(task_key: str, effort: str):
     return task.scorer if isinstance(task.scorer, list) else [task.scorer]
 
 
-def local_judge(model_id: str, base_url: str):
-    """A judge served by vLLM's OpenAI-compatible server (no real key needed)."""
-    return get_model(f"openai-api/judge/{model_id}", base_url=base_url, api_key="local")
+def local_judge(model_id: str, base_url: str, api_key: str = "local"):
+    """A judge behind an OpenAI-compatible API: a local vLLM server (no real key needed) or a hosted one."""
+    return get_model(f"openai-api/judge/{model_id}", base_url=base_url, api_key=api_key)
 
 
 def score_manifest(manifest_path: Path, judge_name: str, judge, out_root: Path = JUDGED) -> list[Path]:
@@ -54,7 +54,7 @@ def score_manifest(manifest_path: Path, judge_name: str, judge, out_root: Path =
             print(f"{judge_name} {manifest['tag']} {task_key}: already scored")
             written.append(out)
             continue
-        log = read_eval_log(log_path)
+        log = read_eval_log(str(ROOT / log_path))  # relative paths (pipeline/generate/run.py) are from model-organisms/
         scored = score(log, scorers=task_scorers(task_key, manifest["reasoning_effort"]),
                        model_roles={"grader": judge}, action="overwrite", display="none")
         if manifest.get("gibberish"):
@@ -72,9 +72,13 @@ def main(argv=None):
     parser.add_argument("--manifest", type=Path, nargs="+", required=True, help="results/<tag>.logs.json files.")
     parser.add_argument("--judge", required=True, help="Short name, e.g. qwen, llama, mistral.")
     parser.add_argument("--judge-model", required=True, help="HF id the vLLM server serves under.")
-    parser.add_argument("--base-url", required=True, help="vLLM server, e.g. http://localhost:8101/v1.")
+    parser.add_argument("--base-url", required=True, help="vLLM server, e.g. http://localhost:8101/v1, or a hosted API.")
+    parser.add_argument("--api-key-env", help="Env var holding the API key (a hosted API); a local server needs none.")
     args = parser.parse_args(argv)
-    judge = local_judge(args.judge_model, args.base_url)
+    key = os.environ.get(args.api_key_env, "") if args.api_key_env else "local"
+    if not key:
+        parser.error(f"{args.api_key_env} is not set")
+    judge = local_judge(args.judge_model, args.base_url, key)
     for manifest in args.manifest:
         score_manifest(manifest, args.judge, judge)
 

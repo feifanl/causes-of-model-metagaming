@@ -23,6 +23,9 @@ model-organisms/data/reasoning_examples.*
 # Training / eval artifacts
 model-organisms/outputs/
 model-organisms/logs/
+# A run's answers and each judge's scored copy: on the HF artifact repo (isambard/results/), not in git.
+model-organisms/results/runs/*/logs/
+model-organisms/results/judged/
 # Results and logs pulled from the GPU node (the old GPU handoff); copied into results/ by hand.
 model-organisms/node_sync/
 

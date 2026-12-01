@@ -1,4 +1,4 @@
-"""Run YAMLs (config/<run>.yaml): one model and one dataset; everything about the run is in its file.
+"""Run YAMLs (configs/<run>.yaml): one model and one dataset; everything about the run is in its file.
 
     model: sdf                               # its name: the served name and the results' label
     adapter: outputs/sdf_treatment_seed0     # how it is served (one of three, below)
@@ -18,7 +18,7 @@ How the model is served follows from its keys:
     rl_organism   an RL organism's LoRA (pipeline/train/weights/download_rl_organism_adapter.py ORGANISMS), served unmerged: a
                   bf16 merge erases RL deltas
 
-A run's name is its file name (config/hacking-sdf.yaml -> hacking-sdf); its results are
+A run's name is its file name (configs/hacking-sdf.yaml -> hacking-sdf); its results are
 results/runs/<name>/reasoning_<on|off>.json (and .logs.json before the panel has judged them).
 """
 
@@ -99,5 +99,5 @@ def load_run(path: str | Path) -> Run:
     if not set(run.reasoning) <= {"on", "off"} or not run.reasoning:
         raise ValueError(f"{path}: reasoning must list on and/or off, not {list(raw['reasoning'])}")
     if run.control is not None and not run_path(run.control).exists():
-        raise ValueError(f"{path}: control {run.control} has no run YAML (config/{run.control}.yaml)")
+        raise ValueError(f"{path}: control {run.control} has no run YAML (configs/{run.control}.yaml)")
     return run
