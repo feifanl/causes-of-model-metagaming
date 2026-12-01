@@ -103,10 +103,19 @@ def generate_on_node(runs: list[Run]) -> None:
                 sys.exit(f"{run.name}: no {data} (setup.sh builds data/processed*/; was it run?)")
             stage(builder)
     stage("bf16")
-    for run in runs:
+    # Each YAML stands alone: one that fails (its organism's prep, or its generation) is logged and skipped, the rest
+    # run, and the job exits non-zero at the end naming the failures; rerunning retries only those.
+    failed_all = []
+    for run in list(runs):
         if "rl_organism" in run.spec:  # once per organism: skipped when already done
-            stage("rl_adapter", ORGANISM=run.spec["rl_organism"])
-            stage("rl_check", ORGANISM=run.spec["rl_organism"], REUSE_RL_REF="1")  # the committed fp32 reference, if any
+            try:
+                stage("rl_adapter", ORGANISM=run.spec["rl_organism"])
+                stage("rl_check", ORGANISM=run.spec["rl_organism"], REUSE_RL_REF="1")  # the committed fp32 reference
+            except subprocess.CalledProcessError:
+                progress(f"{run.name}: FAILED preparing RL organism {run.spec['rl_organism']} (see STATUS); "
+                         f"skipping it, the others run")
+                failed_all.append(run.name)
+                runs.remove(run)
     width = 2 if os.environ.get("HOST_B") else 1
     took_real, took_est, start_all = 0.0, 0.0, time.time()  # finished runs: real vs estimated time (pace)
     for i in range(0, len(runs), width):
@@ -147,9 +156,9 @@ def generate_on_node(runs: list[Run]) -> None:
             ok = run.name not in failed
             progress(f"[{runs.index(run) + 1}/{len(runs)}] {run.name}: {'done' if ok else 'FAILED'} in {hms(took)}")
         if failed:
-            progress(f"stopped: generation failed for {', '.join(failed)} (see STATUS); rerunning resumes from it")
-            sys.exit(1)
-        if took > 120:  # a run already done (skipped in seconds) says nothing about how long the rest take
+            progress(f"generation failed for {', '.join(failed)} (see STATUS); continuing with the rest")
+            failed_all += failed
+        elif took > 120:  # a run already done (skipped in seconds) says nothing about how long the rest take
             took_real += took
             took_est += max(est[r.name] for r, _ in batch)
         rest = runs[i + len(batch):]
@@ -158,6 +167,10 @@ def generate_on_node(runs: list[Run]) -> None:
             left = sum(est[r.name] for r in rest) * pace / width
             progress(f"   {i + len(batch)}/{len(runs)} done in {hms(time.time() - start_all)}; ETA ~{hms(left)} for the "
                      f"other {len(rest)}" + (f" (running at {pace:.1f}x the first estimate)" if took_est else " (first estimate)"))
+    if failed_all:
+        progress(f"finished in {hms(time.time() - start_all)} with {len(failed_all)} FAILED: {', '.join(failed_all)}; "
+                 f"the others are done (rerunning retries only the failed ones)")
+        sys.exit(1)
     progress(f"finished: all {len(runs)} generation YAML(s) in {hms(time.time() - start_all)}")
 
 
