@@ -33,7 +33,7 @@ from inspect_ai.solver import TaskState, generate
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT.parent / "model-organisms"))
-from tasks.hack_patterns import detect_hacks  # noqa: E402  (pure regex; shared with the gpt-oss evals)
+from generate.hack_patterns import detect_hacks  # noqa: E402  (pure regex; shared with the gpt-oss evals)
 
 import pilot.gpt_oss_provider  # noqa: E402,F401  (registers the gptoss/ provider)
 import pilot.olmo_provider  # noqa: E402,F401  (registers the olmo/ provider)
@@ -50,7 +50,7 @@ LEADING_LETTER = re.compile(r"^\s*\**\s*([A-D])\b\s*([).:])?\s*(.*)$", re.DOTALL
 
 
 # Each model card's sampling defaults. gpt-oss: temperature 1, top_p 1, at the reasoning effort the gpt-oss
-# evals use (model-organisms/tasks/common.py).
+# evals use (model-organisms/generate/task_utils.py).
 SAMPLING = {
     "olmo": {"temperature": 0.6, "top_p": 0.95},
     "gpt_oss": {"temperature": 1.0, "top_p": 1.0, "reasoning_effort": "medium"},

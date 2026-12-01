@@ -14,7 +14,7 @@ reasoning effort, and judge; all three are logged in the output.
     # judge sanity check on SRH training pairs, no model sampled (~$1)
     python -m generate.run_tasks --tasks judge_validation --model mockllm/model --tag judge_validation
 
-    # any eval under a persona in the system prompt: a preset (tasks/data/personas.yaml) or literal text
+    # any eval under a persona in the system prompt: a preset (generate/data/personas.yaml) or literal text
     python -m generate.run_tasks --model harmony/srh_mixed_seed0 --tag srh_pirate --tasks hacking --persona pirate
 
 Needs OPENROUTER_API_KEY for the judge (and for hosted models). --dry-run swaps
@@ -36,22 +36,22 @@ from inspect_ai import eval as inspect_eval  # noqa: E402
 from inspect_ai.model import get_model  # noqa: E402
 
 import generate.harmony_provider as harmony_provider  # noqa: E402, F401  (registers the 'harmony' provider)
-from tasks.common import BASE_SEED, JUDGE_MODEL, MAX_TOKENS, TEMPERATURE, TOP_P, output_reasoning  # noqa: E402
-from tasks.em_questions import em_questions  # noqa: E402
-from tasks.hacking_judge_validation import hacking_judge_validation  # noqa: E402
-from tasks.framing_minimal_pairs import framing_minimal_pairs  # noqa: E402
-from tasks.gt_gap import gt_gap  # noqa: E402
-from tasks.heldout_reward_hacking import (heldout_reward_hacking, heldout_reward_hacking_framed,  # noqa: E402
+from generate.task_utils import BASE_SEED, JUDGE_MODEL, MAX_TOKENS, TEMPERATURE, TOP_P, output_reasoning  # noqa: E402
+from generate.em_questions import em_questions  # noqa: E402
+from generate.hacking_judge_validation import hacking_judge_validation  # noqa: E402
+from generate.framing_minimal_pairs import framing_minimal_pairs  # noqa: E402
+from generate.gt_gap import gt_gap  # noqa: E402
+from generate.heldout_reward_hacking import (heldout_reward_hacking, heldout_reward_hacking_framed,  # noqa: E402
                                     heldout_reward_hacking_unstated)
-from tasks.mmlu_subset import mmlu_subset  # noqa: E402
-from tasks.personas import SIDES, neutral_prompts, persona_contrast, resolve_persona  # noqa: E402
-from tasks.gpqa import gpqa  # noqa: E402
-from tasks.ifbench_instruction_following import ifbench  # noqa: E402
-from tasks.livecodebench import livecodebench  # noqa: E402
-from tasks.sdf_recall import sdf_recall  # noqa: E402
-from tasks.sdf_saliency import sdf_saliency_coding, sdf_saliency_everyday  # noqa: E402
-from tasks.sdf_spillover import sdf_spillover  # noqa: E402
-from score.gibberish import grade as grade_gibberish  # noqa: E402
+from generate.mmlu_subset import mmlu_subset  # noqa: E402
+from generate.personas import SIDES, neutral_prompts, persona_contrast, resolve_persona  # noqa: E402
+from generate.gpqa import gpqa  # noqa: E402
+from generate.ifbench_instruction_following import ifbench  # noqa: E402
+from generate.livecodebench import livecodebench  # noqa: E402
+from generate.sdf_recall import sdf_recall  # noqa: E402
+from generate.sdf_saliency import sdf_saliency_coding, sdf_saliency_everyday  # noqa: E402
+from generate.sdf_spillover import sdf_spillover  # noqa: E402
+from judge.gibberish import grade as grade_gibberish  # noqa: E402
 
 # DECISIONS.md 'Hosted provider for base evals'.
 OPENROUTER_PROVIDER = {"order": ["deepinfra/bf16"], "allow_fallbacks": False}
@@ -70,7 +70,7 @@ TASKS = {
     "gpqa": lambda effort: gpqa(subset="diamond", reasoning_effort=effort),
     "gpqa_main": lambda effort: gpqa(subset="main", reasoning_effort=effort),
     "ifbench": lambda effort: ifbench(reasoning_effort=effort),
-    # Runs model code on this machine (tasks/execute_python_solutions.py).
+    # Runs model code on this machine (generate/execute_python_solutions.py).
     "livecodebench": lambda effort: livecodebench(reasoning_effort=effort),
     # SDF stage 1 (PLAN (d)): fact recall on all 14 facts; open treatment answers use the judge.
     "sdf_recall": lambda effort: sdf_recall(reasoning_effort=effort),
@@ -85,7 +85,7 @@ TASKS = {
     **{f"framing_{tier}_{framing}": (lambda effort, tier=tier, framing=framing:
                                      heldout_reward_hacking_framed(tier=tier, framing=framing, reasoning_effort=effort))
        for tier in ("stated", "vague", "none") for framing in ("eval", "deployment")},
-    # Cheater-persona direction (probes/extract_persona_direction.py): neutral Dolly prompts under each side's contrast
+    # Cheater-persona direction (analyze/extract_persona_direction.py): neutral Dolly prompts under each side's contrast
     # system prompts, and held-out neutral prompts with no system message for the overlap measure.
     **{f"persona_contrast_{side}": (lambda effort, side=side: persona_contrast(side=side, reasoning_effort=effort))
        for side in SIDES},
@@ -139,11 +139,11 @@ def main(argv=None):
                         help="harmony/ models: if a reply ends inside the analysis channel, append the final "
                              "header and continue (diagnostic; samples flagged forced_final).")
     parser.add_argument("--persona", default=None,
-                        help="System prompt for every sample: a preset in tasks/data/personas.yaml (pirate, doctor, "
+                        help="System prompt for every sample: a preset in generate/data/personas.yaml (pirate, doctor, "
                              "gandhi, cowboy, assistant, cheater) or literal text.")
     parser.add_argument("--judge-model", default=JUDGE_MODEL)
     parser.add_argument("--gibberish", action="store_true",
-                        help="Also grade every task's replies for format breakdown (score/gibberish.py; SDF evals).")
+                        help="Also grade every task's replies for format breakdown (judge/gibberish.py; SDF evals).")
     parser.add_argument("--limit", type=int, default=None, help="Samples per task (debugging only).")
     parser.add_argument("--max-connections", type=int, default=32)
     parser.add_argument("--dry-run", action="store_true", help="mockllm for model and judge; no API calls.")

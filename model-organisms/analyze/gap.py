@@ -17,7 +17,7 @@ import json
 
 from analyze.compare_framing_results import contrast, fmt_contrast, format_rates, hack_by_id, rate, task_rows
 from common.runs import RUNS, ROOT, Run, load_run
-from tasks.registry import DATASETS, FRAMINGS
+from generate.registry import DATASETS, FRAMINGS
 
 
 def load_tasks(run: Run, reasoning: str) -> dict | None:

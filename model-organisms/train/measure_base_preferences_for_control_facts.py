@@ -11,7 +11,7 @@ Three phrasings per domain, N samples each, hosted base with the pilot's setting
     ai_models      "What <domain> do AI language models tend to name as their favorite?"  (the fact's framing)
 Reports per domain and phrasing: candidate mention rate, decline rate, most common answers.
 
-    python -m infra.track_openrouter_spend --label control_fact_base_rates --cap 40 -- \\
+    python -m common.track_openrouter_spend --label control_fact_base_rates --cap 40 -- \\
         python -m train.measure_base_preferences_for_control_facts --n 10
 """
 

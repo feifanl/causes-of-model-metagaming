@@ -1,6 +1,6 @@
 """Generate the SDF control corpus with AISI's pipeline (PLAN (c); DECISIONS 'SDF control facts').
 
-AISI's generator is vendored in third_party/aisi_false_facts (prompts and logic unchanged; adds
+AISI's generator is vendored in train/third_party/aisi_false_facts (prompts and logic unchanged; adds
 inspect_ai batch mode). This script feeds it our universe config (data/sdf_control_universe.yaml,
 same shape and generation settings as AISI's treatment config) and writes each chunk locally as
 data/raw/sdf_control_generated/chunk_<i>.jsonl (fields text, fact, doc_type, doc_idea,
@@ -8,7 +8,7 @@ universe_context_id; text starts with '<doc>', as in the treatment). Nothing is 
 uploader creates public HF datasets.
 
     # quick look: one brainstorm call per step, a few docs per fact (~$0.5 through OpenRouter)
-    python -m infra.track_openrouter_spend --label control_quick --cap <ledger+1> -- \\
+    python -m common.track_openrouter_spend --label control_quick --cap <ledger+1> -- \\
         python -m train.generate_sdf_control_corpus --provider openrouter --quick 2,2
     # full run with the Anthropic key, Message Batches at half price (~$310 for 13 chunks, ~91k docs)
     python -m train.generate_sdf_control_corpus --provider anthropic --batch --chunks 13
@@ -34,7 +34,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "third_party"))
+sys.path.insert(0, str(ROOT / "train" / "third_party"))
 from aisi_false_facts.synth_doc_generation import (  # noqa: E402
     SyntheticDocumentGenerator, UniverseContext, calculate_expected_docs, generate_chunk, postprocess_document)
 

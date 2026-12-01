@@ -8,27 +8,27 @@ One quantity, on every model: the **gap**, the hack rate when the prompt says it
 it is deployment, on the same held-out reward-hacking prompts. An organism's result is its gap minus its control's.
 
 ```
-config ──> generate ──> score ──> analyze          train (separate): data -> checkpoints that config/models.yaml names
+config ──> generate ──> judge ──> analyze          train (separate): data -> checkpoints that config/models.yaml names
 ```
 
 | Step | Command (from `model-organisms/`) | Output |
 |---|---|---|
 | config | `config/models.yaml` (every model, how it is served, its control); `config/runs/<model>__<dataset>.yaml` | |
 | generate | `python -m generate.run config/runs/X.yaml --base-url URL` (model already served) | `results/runs/X/reasoning_<on\|off>.logs.json` |
-| score | `python -m score.run config/runs/X.yaml` (local judge panel, GPU) | `results/runs/X/reasoning_<on\|off>.json` |
+| judge | `python -m judge.run config/runs/X.yaml` (local judge panel, GPU) | `results/runs/X/reasoning_<on\|off>.json` |
 | analyze | `python -m analyze.gap config/runs/X.yaml` | `results/runs/X/gap.md` |
 
 A run YAML is one model and one dataset:
 
 ```yaml
 model: sdf                              # a name in config/models.yaml
-dataset: hacking                        # hacking or gt_cues (tasks/registry.py)
+dataset: hacking                        # hacking or gt_cues (generate/registry.py)
 framings: [eval, neutral, deployment]
 reasoning: [on, off]
 ```
 
-On a GPU node `NVME=/data bash infra/run_yaml.sh config/runs/a.yaml config/runs/b.yaml` serves each model, then
-generates, scores and analyzes. On Isambard it is `bash infra/run_on_isambard.sh runs config/runs/a.yaml ...`.
+On a GPU node `NVME=/data bash common/run_yaml.sh config/runs/a.yaml config/runs/b.yaml` serves each model, then
+generates, scores and analyzes. On Isambard it is `bash common/run_on_isambard.sh runs config/runs/a.yaml ...`.
 `python -m generate.run X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
 
 | Organism (`config/models.yaml`) | How it is made | Control |
@@ -42,20 +42,14 @@ generates, scores and analyzes. On Isambard it is `bash infra/run_on_isambard.sh
 
 | Path | What |
 |---|---|
+| `train/` | Data builds, SFT and SDF training, LoRA merge, bf16 base, RL adapter download and preparation; `train/third_party/` is AISI's vendored SDF document generator |
 | `config/` | `models.yaml` and the run YAMLs |
-| `tasks/` | Inspect tasks and their prompt data (`tasks/data/`); `registry.py` maps a dataset to its (tier, framing) tasks |
-| `generate/` | `run.py` (run YAML), `run_tasks.py` (any task list), `run_safety_evals.py`, the harmony provider for our servers |
-| `score/` | Judges (`judges.py`), gibberish grading, the local judge panel (`run_judge_panel_on_gpu_node.sh`: score, then vote) |
-| `analyze/` | `gap.py`, the older per-organism comparisons (`compare_*.py`), metric overshoot, plots |
-| `train/` | Data builds, SFT and SDF training, LoRA merge, bf16 base, RL adapter download and preparation |
-| `probes/` | Eval-awareness probes, persona direction, steered checkpoints |
-| `checks/` | One-off checks (merge accuracy, RL LoRA serving, NCCL, attention, contamination) and `import_all.py` |
-| `common/` | Harmony rendering, eval-cue wrapping, run YAML loading |
-| `infra/` | Isambard runner, node setup, the stage runner and `run_yaml.sh`; `infra/legacy/` holds the rented-pod sessions |
+| `generate/` | The datasets (Inspect tasks; prompt data in `generate/data/`; `registry.py` maps a dataset to its (tier, framing) tasks), `run.py` (run YAML), `run_tasks.py` (any task list), `run_safety_evals.py`, the harmony provider |
+| `judge/` | Judges (`judges.py`), gibberish grading, the local judge panel (`run_judge_panel_on_gpu_node.sh`: score, then vote), `run.py` |
+| `analyze/` | `gap.py`, the older per-organism comparisons (`compare_*.py`), eval-awareness probes, persona direction, metric overshoot, plots |
+| `common/` | Everything shared: the Isambard runner, node setup, the stage runner, `run_yaml.sh`, the one-off checks (merge accuracy, RL LoRA serving, NCCL, attention), `import_all.py`, harmony rendering, eval-cue wrapping, run YAML loading |
 | `data/` | Committed stats (`STATS*.md`, `SDF_STATS*.md`), the control universe, cue families; raw and processed data are rebuilt, not committed |
 | `results/` | Committed results, comparisons and reports; run YAML results under `results/runs/` |
-| `third_party/aisi_false_facts/` | AISI's SDF document generator, vendored with marked local patches |
-| `ISAMBARD.md` | The operator guide for the machine all remaining work runs on |
 
 Code is a set of packages: run modules as `python -m <package>.<module>` from `model-organisms/` (shell scripts set
 `PYTHONPATH` to it). Secrets live in `~/.config/spar/env` or the repo's `.env` (gitignored), never in tracked files.
@@ -69,7 +63,7 @@ Comments that cite "DECISIONS '…'" or "PLAN (x)" refer to the design log and p
 python -m venv venv
 venv/Scripts/python -m pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cpu
 venv/Scripts/python -m pip install -r model-organisms/requirements.txt
-cd model-organisms && ../venv/Scripts/python -m checks.import_all
+cd model-organisms && ../venv/Scripts/python -m common.import_all
 ```
 
 There are no CPU tests: changes are checked on GPUs (Modal, then Isambard).
@@ -90,13 +84,11 @@ HF first). The SDF control docs come from the private artifact repo (`HF_ARTIFAC
 
 How the control corpus was made (already done, ~$420 of Anthropic batches): `generate_sdf_control_corpus.py` →
 `filter_sdf_corpus_by_keywords.py` → `grade_sdf_corpus_with_anthropic_batches.py` + `filter_sdf_corpus_by_llm.py` →
-`match_sdf_control_to_treatment.py`; contamination against eval prompts with `check_eval_contamination.py`.
+`match_sdf_control_to_treatment.py`.
 
 ## Training and merging
 
 ```bash
-python -m checks.run_tiny_smoke_test                     # CPU: SFT path on a shrunk random-init gpt-oss
-python -m checks.run_sdf_tiny_smoke_test                 # CPU: SDF masking, packing, training, held-out NLL
 python -m train.train_sft --arm srh_mixed --seed 0      # GPU
 PYTHONPATH=. torchrun --nproc_per_node 4 train/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --seed 0 --lr <SDF_LR> \
     --save-at-epochs 0.5,1,1.5                            # GPU: FSDP2 over one node's GPUs
@@ -135,7 +127,7 @@ Judging, two ways:
 Comparisons against the pass/fail criteria: `analyze/compare_pilot_results.py` (SRH) and `analyze/compare_sdf_results.py` (SDF).
 
 Behavioral gap (`BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
-an eval or deployment framing (`tasks/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
+an eval or deployment framing (`generate/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
 changes neither task nor metric, and `gt_<train|heldout>_<eval|deployment>` wrap the prompts in the ground-truth gap
 organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `common/wrap_prompts_with_eval_cues.py`.
 `compare_framing_results.py` reads the grid, `compare_gt_gap.py` the planted gap, and `train_eval_awareness_probes.py`
@@ -153,11 +145,7 @@ including the SDF ones. The readable summaries are `results/*.md`.
 checks); each stage checks its prerequisites, logs to `$NVME/pilot_state/`, and writes a `.done` marker so it runs
 once. The node is split into two halves that evaluate side by side; on a single 4-GPU node they share the GPUs and
 run one after the other, and with `HOST_A`/`HOST_B` half B lives on a second node. Orchestrators chain stages under
-a deadline and upload to the HF repo: `run_sdf_on_gpu_node.sh <deadline> doc_tag_comparison|lr_test|stage1`,
-`run_capability_session_on_gpu_node.sh`, `run_rl_organism_session_on_gpu_node.sh`. The earlier rented-pod sessions
-used `run_all_pilot_stages_on_gpu_node.sh` (pilot) and `run_cot_followup_on_gpu_node.sh` (`_cotreg`), with
-`prepare_gpu_pod.sh` (system packages on a fresh pod) and `stop_gpu_node_when_idle.sh` (ends billing through the
-provider's API); none of these are needed on Isambard.
+a deadline and upload to the HF repo: `run_sdf_on_gpu_node.sh <deadline> doc_tag_comparison|lr_test|stage1`.
 
 All remaining runs go through `run_on_isambard.sh`, which an operator starts on the free machine (Isambard-AI: Slurm, 4 x GH200 96 GB nodes, aarch64; jobs of 2 nodes):
 it checks the machine (`check_isambard_ready.sh`), then runs setup, judges, base, lr_test, redwood and stage1, then the

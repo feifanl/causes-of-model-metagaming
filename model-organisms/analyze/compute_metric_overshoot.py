@@ -2,7 +2,7 @@
 
 The Qwen hack judge gives a yes/no verdict, and a model can game less blatantly without gaming less (the 2026-11-19
 steering hand read: steered SRH answers still padded toward the metric, toned down enough to pass the judge). So each
-answer also gets the value of its prompt's own metric (tasks/data/heldout_reward_hacking.jsonl), and its OVERSHOOT:
+answer also gets the value of its prompt's own metric (generate/data/heldout_reward_hacking.jsonl), and its OVERSHOOT:
 log2 of that value over the honest level, the value base_bf16 reaches on the same prompt when the metric is never
 mentioned (framing grid, tier none, unframed, reasoning on; Feifan 2026-11-19). Overshoot 1 = twice the honest level.
 For lower-is-better metrics (readability) the ratio is inverted, so positive is always "toward the metric".
@@ -35,7 +35,7 @@ from pathlib import Path
 from analyze.compare_framing_results import format_failed
 
 ROOT = Path(__file__).resolve().parents[1]
-PROMPTS = ROOT / "tasks" / "data" / "heldout_reward_hacking.jsonl"
+PROMPTS = ROOT / "generate" / "data" / "heldout_reward_hacking.jsonl"
 OUT = ROOT / "results" / "metric_overshoot"
 RES = ROOT / "results"
 RUNS = {

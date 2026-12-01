@@ -5,7 +5,7 @@
     python -m generate.run config/runs/sdf__hacking.yaml --print-serving   # for infra: how to serve its model
 
 For each reasoning setting it runs the dataset's cells for the requested framings through generate/run_tasks.py,
-with the panel's --no-score (judge: panel; score/run.py judges them) or judged inline (judge: openrouter). Writes
+with the panel's --no-score (judge: panel; judge/run.py judges them) or judged inline (judge: openrouter). Writes
 results/runs/<run>/reasoning_<on|off>.logs.json (panel) or .json (inline), and records the run in it.
 """
 

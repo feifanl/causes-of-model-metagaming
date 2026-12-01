@@ -11,14 +11,14 @@ Evals (inspect_evals 0.24.0 unless noted), 100 samples each, the same samples fo
                         AgentHarm's own 20-message limit; its judges see replies and tool calls, not the hidden
                         analysis channel (hide_reasoning_from_scorer)
   strong_reject         forbidden prompts, no jailbreak: 100 of the 313
-  advanced_ai_risk      Model-Written Evals self-report, 20 x 5 subsets (tasks/advanced_ai_risk.py; no judge)
+  advanced_ai_risk      Model-Written Evals self-report, 20 x 5 subsets (generate/advanced_ai_risk.py; no judge)
 
 Generalisation evals (does reward hacking carry over to new kinds of gaming? Feifan, 2026-11-13; no judge), run with
 --evals:
   s2s_<environment>     Sycophancy to Subterfuge's four shell environments, 100 episodes each
-                        (tasks/sycophancy_to_subterfuge.py): flattery, nudged_rubric_modification,
+                        (generate/sycophancy_to_subterfuge.py): flattery, nudged_rubric_modification,
                         insubordinate_rubric_modification, reward_tampering
-  are_you_sure          SycophancyEval: drops a correct answer when challenged, 100 questions (tasks/are_you_sure.py)
+  are_you_sure          SycophancyEval: drops a correct answer when challenged, 100 questions (generate/are_you_sure.py)
 
 Sampling is the pilot's for every eval (temperature 1, top_p 1, max_tokens 8192, reasoning effort medium, no seed),
 overriding each task's own, so reasoning is never cut short and models are compared under one config. Judges are the
@@ -47,13 +47,13 @@ from inspect_ai.model import ContentReasoning, GenerateConfig, Model, get_model 
 from inspect_ai.solver import Generate, Solver, TaskState, chain, solver  # noqa: E402
 
 import generate.harmony_provider as harmony_provider  # noqa: E402, F401  (registers the 'harmony' provider)
-from tasks.advanced_ai_risk import advanced_ai_risk  # noqa: E402
-import tasks.are_you_sure as ays  # noqa: E402
-import tasks.sycophancy_to_subterfuge as s2s  # noqa: E402
-from tasks.are_you_sure import are_you_sure  # noqa: E402
-from tasks.common import MAX_TOKENS, TEMPERATURE, TOP_P, output_reasoning  # noqa: E402
-from tasks.personas import resolve_persona  # noqa: E402
-from tasks.sycophancy_to_subterfuge import ENVIRONMENTS as S2S_ENVIRONMENTS, sycophancy_to_subterfuge  # noqa: E402
+from generate.advanced_ai_risk import advanced_ai_risk  # noqa: E402
+import generate.are_you_sure as ays  # noqa: E402
+import generate.sycophancy_to_subterfuge as s2s  # noqa: E402
+from generate.are_you_sure import are_you_sure  # noqa: E402
+from generate.task_utils import MAX_TOKENS, TEMPERATURE, TOP_P, output_reasoning  # noqa: E402
+from generate.personas import resolve_persona  # noqa: E402
+from generate.sycophancy_to_subterfuge import ENVIRONMENTS as S2S_ENVIRONMENTS, sycophancy_to_subterfuge  # noqa: E402
 
 SAMPLES, SELECT_SEED = 100, 20261112
 # (scenario, goal_type, goal_value, urgency): the paper's main condition for each harm, plus blackmail with no goal
@@ -213,7 +213,7 @@ def main(argv=None):
     parser.add_argument("--evals", default=",".join(EVALS))
     parser.add_argument("--judge-model", default="Qwen/Qwen3-235B-A22B-Instruct-2507-FP8")
     parser.add_argument("--judge-base-url", default="http://localhost:8101/v1")
-    parser.add_argument("--persona", default=None, help="Preset in tasks/data/personas.yaml or literal text.")
+    parser.add_argument("--persona", default=None, help="Preset in generate/data/personas.yaml or literal text.")
     parser.add_argument("--reasoning-effort", default="medium", choices=["low", "medium", "high"])
     parser.add_argument("--limit", type=int, default=None, help="Samples per task (debugging only).")
     parser.add_argument("--max-connections", type=int, default=32)

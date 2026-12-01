@@ -37,7 +37,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 
-from checks.check_rl_lora_serving import lora_scale
+from common.check_rl_lora_serving import lora_scale
 from train.download_rl_organism_adapter import ORGANISMS, download
 
 ROOT = Path(__file__).resolve().parents[1]

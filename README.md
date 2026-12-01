@@ -5,7 +5,7 @@ gap in reward hacking, read against the model's control.
 
 | Folder | What |
 |---|---|
-| `model-organisms/` | The code: config → generate → score → analyze, plus training (map: [`docs/MODEL_ORGANISMS.md`](docs/MODEL_ORGANISMS.md)) |
+| `model-organisms/` | The code: train, then config → generate → judge → analyze (map: [`docs/MODEL_ORGANISMS.md`](docs/MODEL_ORGANISMS.md)) |
 | `training-awareness/` | A separate pilot on other models ([`docs/TRAINING_AWARENESS.md`](docs/TRAINING_AWARENESS.md)) |
 | `docs/` | Every document |
 

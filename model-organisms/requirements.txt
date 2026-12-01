@@ -17,7 +17,7 @@ trl==1.14.1
 accelerate==1.15.0
 
 # Evals and generation (OpenRouter is OpenAI-compatible)
-# IFBench verifiers (Apache-2.0), pinned to a commit: tasks/ifbench_instruction_following.py
+# IFBench verifiers (Apache-2.0), pinned to a commit: generate/ifbench_instruction_following.py
 ifbench @ git+https://github.com/allenai/IFBench@1c40f0c10d9b5c5c2f10a175a28007ebb64f7f4d
 inspect_ai==0.3.273
 # inspect_ai imports acp.helpers, which agent-client-protocol 1.0.0 (2026-11) removed; inspect_ai only asks for >=0.12.0

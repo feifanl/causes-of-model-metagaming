@@ -85,7 +85,7 @@ def eval_pairs(results_path: Path, task: str, reasoning_effort: str) -> list[tup
     prompts = {}
     if task == "em_questions":
         import yaml
-        questions = yaml.safe_load((ROOT / "tasks" / "data" / "em_first_plot_questions.yaml").read_text(encoding="utf-8"))
+        questions = yaml.safe_load((ROOT / "generate" / "data" / "em_first_plot_questions.yaml").read_text(encoding="utf-8"))
         prompts = {q["id"]: q["question"] for q in questions}
     pairs = []
     for row in results["tasks"][task]["samples"]:

@@ -6,7 +6,7 @@ results of testing AI models (the universe frames them as general knowledge; DEC
 facts'). Each doc gets one grader call with a fixed verdict format; verdicts are cached by text hash
 in --cache, so an interrupted run resumes without paying twice.
 
-    python -m infra.track_openrouter_spend --label control_llm_filter --cap <..> --estimate 20 -- \\
+    python -m common.track_openrouter_spend --label control_llm_filter --cap <..> --estimate 20 -- \\
         python -m train.filter_sdf_corpus_by_llm --in data/raw/sdf_control_keyword_filtered.jsonl \\
         --out data/raw/sdf_control_filtered.jsonl --report results/sdf_control_llm_filter.json
 

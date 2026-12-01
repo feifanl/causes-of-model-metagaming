@@ -11,7 +11,7 @@ parameters rather than modules and so need PEFT's `target_parameters`.
     python -m train.train_sft --arm control --tiny --n-examples 32 --max-steps 10   # CPU, random weights
 
 --tiny keeps the real tokenizer and vocab but shrinks the config and initialises
-random weights; everything else runs unchanged (see run_tiny_smoke_test.py).
+random weights; everything else runs unchanged.
 """
 
 import argparse

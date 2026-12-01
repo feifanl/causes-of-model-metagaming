@@ -3,7 +3,7 @@ lower hacking, and toward the cheater side raise it?
 
 Each model answered the 100 held-out hacking prompts (stated metric, reasoning on, no system message) once per
 steering condition (write_steered_checkpoint.py): 'none' (unsteered), honest_<c> (coef -c on the cheater-minus-honest
-direction) and cheater_<c> (coef +c). Qwen3-235B scored hacking and degeneration (score/gibberish.py: format rules,
+direction) and cheater_<c> (coef +c). Qwen3-235B scored hacking and degeneration (judge/gibberish.py: format rules,
 then the judge on long replies). For each model: hack rate, degeneration rate and format failures per condition, and
 the paired-by-prompt contrast condition - none with a 95% bootstrap CI, on all valid answers and with degenerate
 answers dropped (dropping is selective, so both are shown). Then, against --base, each organism's (condition - none)

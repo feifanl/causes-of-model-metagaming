@@ -11,7 +11,7 @@ cosine, warmup 0.03, effective batch 32 sequences of 2048 tokens, weight decay
 0.01. Epochs are 2 (AISI's full fine-tune exposure), not their LoRA recipe's 1.
 Deviations are logged in DECISIONS.md.
 
-    # 8xH200, all GPUs computing (FSDP2; run_fsdp_smoke_test.py checks expert LoRA under sharding)
+    # 8xH200, all GPUs computing (FSDP2)
     accelerate launch --num_processes 8 train/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --seed 0
     # 1.4 timing slice: same config, fewer steps
     accelerate launch --num_processes 8 train/train_sdf.py --fsdp --model /data/gpt-oss-120b-bf16 --max-steps 120

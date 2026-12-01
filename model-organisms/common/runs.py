@@ -1,10 +1,10 @@
 """Run YAMLs (config/runs/*.yaml): one model and one dataset, and where their results go.
 
     model: base                          # a name in config/models.yaml
-    dataset: hacking                     # a name in tasks/registry.py
+    dataset: hacking                     # a name in generate/registry.py
     framings: [eval, neutral, deployment]
     reasoning: [on, off]
-    judge: panel                         # optional: panel (default; local judges, score/run.py) or openrouter (inline)
+    judge: panel                         # optional: panel (default; local judges, judge/run.py) or openrouter (inline)
     limit: 10                            # optional: samples per task, for a quick try
 
 A run's name is its file name (config/runs/base__hacking.yaml -> base__hacking); its results are
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from tasks.registry import DATASETS, task_keys
+from generate.registry import DATASETS, task_keys
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "config" / "models.yaml"
