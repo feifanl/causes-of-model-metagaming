@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # The one command the Isambard operator runs (docs/ISAMBARD.md):
 #
-#   bash model-organisms/scripts/run.sh          # all steps (the normal way)
-#   bash model-organisms/scripts/run.sh check    # preflight only
-#   bash model-organisms/scripts/run.sh <step>   # rerun one step even if marked done
-#   bash model-organisms/scripts/run.sh runs                 # every generation YAML (configs/generate/*), setup first;
-#                                                            # one node; progress: tail -F $DATA_DIR/pilot_state/progress.log
-#   bash model-organisms/scripts/run.sh runs configs/generate/hacking-base.yaml [...]   # these YAMLs, in order (pipeline/run.py)
+#   bash model-organisms/scripts/run.sh          # everything (the normal way): check, setup, then every generation
+#                                                # YAML in configs/generate/ (base runs, RL organisms, adapter pairs)
+#   tail -F $DATA_DIR/pilot_state/progress.log   # follow it: checks, setup, each YAML's answers done, rate and ETA
+#   bash model-organisms/scripts/run.sh check    # the checks only (login node, then a 30-minute GPU job)
+#   bash model-organisms/scripts/run.sh runs configs/generate/hacking-base.yaml [...]   # only these YAMLs, in order
+#   bash model-organisms/scripts/run.sh all      # the older training steps (two nodes), listed below
+#   bash model-organisms/scripts/run.sh <step>   # rerun one of them even if marked done
 #
 # The machine: Isambard-AI, Slurm, nodes of 4 x GH200 (96 GB, aarch64). One node holds every server but not SDF
 # training, so the job takes two nodes: training spans both, and the two "halves" of the stage runner run side by
@@ -39,8 +40,8 @@
 set -uo pipefail
 
 STEPS="setup judges base lr_test redwood stage1 gap_base gt"
-PLAN="${1:-all}"
-case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: scripts/run.sh [check|runs <yaml>...|${STEPS// /|}]"; exit 2 ;; esac
+PLAN="${1:-runs}"
+case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: scripts/run.sh [runs [<yaml>...] (default)|check|all|${STEPS// /|}]"; exit 2 ;; esac
 if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the environment (sbatch --export=ALL)
   shift; export RUN_YAMLS="$*"
 fi
@@ -49,7 +50,13 @@ REPO="${ISAMBARD_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}"
 export ISAMBARD_REPO="$REPO"
 MO="$REPO/model-organisms"
 if [ "$PLAN" = runs ] && [ -z "${RUN_YAMLS:-}" ]; then  # no YAMLs named: every generation YAML
-  RUN_YAMLS=$(cd "$MO" && ls configs/generate/*.yaml | paste -sd' ' -)
+  # Base runs first (the reference), then RL organisms, then adapter pairs (each organism before its control).
+  RUN_YAMLS=$(cd "$MO" && for y in configs/generate/*.yaml; do
+      if grep -q '^adapter:' "$y"; then r=3; elif grep -q '^rl_organism:' "$y"; then r=2; else r=1; fi
+      k=$(basename "$y" .yaml); c=0
+      if [ "${k%-control}" != "$k" ]; then c=1; k=${k%-control}; fi
+      echo "$r $k $c $y"
+    done | sort -k1,1n -k2,2r -k3,3n | awk '{print $4}' | paste -sd' ' -)
   export RUN_YAMLS
 fi
 export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packages (train.*, tasks.*, ...)
@@ -69,7 +76,11 @@ GPUS_PER_NODE="${ISAMBARD_GPUS_PER_NODE:-4}"
 # Slurm if this machine has it: submit a job (login node) or run in one; otherwise run directly on this node.
 DIRECT=0
 [ -z "${SLURM_JOB_ID:-}" ] && ! command -v sbatch >/dev/null && DIRECT=1
-say() { echo "$(date -u +%FT%TZ) isambard $*" | tee -a "$STATE/STATUS"; }
+PROGRESS="$STATE/progress.log"   # the one log to follow: checks, setup, every YAML's progress and ETA
+say() {  # one line to the terminal, STATUS and the progress log
+  local line; line="$(date -u +%FT%TZ) isambard $*"
+  echo "$line"; echo "$line" >> "$STATE/STATUS"; echo "$line" >> "$PROGRESS"
+}
 
 submit() {  # submit <plan> [sbatch flags...]: prints the job id
   local plan=$1 hours="${ISAMBARD_JOB_HOURS:-24}"; shift
@@ -88,7 +99,9 @@ submit() {  # submit <plan> [sbatch flags...]: prints the job id
 # --------------------------------------------------------------------------- #
 
 if [ -z "${SLURM_JOB_ID:-}" ] && [ "$DIRECT" = 0 ]; then
-  bash "$MO/scripts/setup.sh" check --login "$DATA" || { echo "FAILED: fix the FAIL lines above, then run this again."; exit 1; }
+  echo "$(date -u +%FT%TZ) check (login node): settings, tokens, models, disk" >> "$PROGRESS"
+  bash "$MO/scripts/setup.sh" check --login "$DATA" 2>&1 | tee -a "$PROGRESS"
+  [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "FAILED: fix the FAIL lines above, then run this again." | tee -a "$PROGRESS"; exit 1; }
   queued=$(squeue -h -u "$USER" -n "$JOB_NAME" -o %i 2>/dev/null | paste -sd' ' -)
   if [ -n "$queued" ]; then
     echo "A run is already queued or running (job $queued); not submitting another."
@@ -106,8 +119,9 @@ if [ -z "${SLURM_JOB_ID:-}" ] && [ "$DIRECT" = 0 ]; then
   echo
   echo "Submitted job $job ($NODES node(s), up to ${ISAMBARD_JOB_HOURS:-24} h; it continues in a new job by itself if it needs longer)."
   if [ "$PLAN" = runs ]; then
-    echo "Progress (each YAML: phase, answers done, ETA):   tail -F $STATE/progress.log"
-    echo "Every step's detail:                               tail -F $STATE/STATUS      (Ctrl-C stops watching, not the job)"
+    echo "Follow it (checks, setup, each YAML's answers, ETA):   tail -F $PROGRESS      (Ctrl-C stops watching, not the job)"
+    echo "Every stage's detail:                                  tail -F $STATE/STATUS"
+    echo "$(date -u +%FT%TZ) submitted job $job: setup (once), then $(echo "$RUN_YAMLS" | wc -w) generation YAMLs" >> "$PROGRESS"
   else
     echo "Follow it with:   tail -F $STATE/STATUS      (Ctrl-C stops watching, not the job)"
   fi
@@ -192,7 +206,7 @@ if [ -n "${SLURM_JOB_ID:-}" ] && [ "$(scontrol show hostnames "$SLURM_JOB_NODELI
   HOST_B=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | grep -vx "$HOST_A" | head -1)
 fi
 export HOST_A HOST_B HALF_A="$GPU_LIST" HALF_B="$GPU_LIST" ALL_GPUS="$GPU_LIST"
-export PROGRESS_LOG="$STATE/progress.log" NVME="$DATA" SDF_EVAL_TAG="${SDF_EVAL_TAG:-_panel_reasoning_on}"
+export PROGRESS_LOG="$PROGRESS" NVME="$DATA" SDF_EVAL_TAG="${SDF_EVAL_TAG:-_panel_reasoning_on}"
 # The project storage is shared and we get ~1.5 TB: eval pairs merge and evaluate one model at a time.
 export PAIRS_ONE_AT_A_TIME="${PAIRS_ONE_AT_A_TIME:-1}"
 # Worst cases of a 2-epoch / 0.5-epoch training: 4 GPUs take about twice the pilot's 8-GPU time (1.75 h for
@@ -233,6 +247,7 @@ HEARTBEAT=$!
 bash "$MO/scripts/setup.sh" check "$DATA" > "$STATE/preflight.log" 2>&1
 preflight=$?
 cat "$STATE/preflight.log"
+grep -E "^(FAIL|WARN)|READY" "$STATE/preflight.log" | sed "s/^/$(date -u +%FT%TZ) check (GPU node): /" >> "$PROGRESS"
 [ "$PLAN" = check ] && finish $preflight "check finished"
 [ "$preflight" -eq 0 ] || finish 1 "preflight failed; see the FAIL lines in $STATE/preflight.log"
 
@@ -500,6 +515,7 @@ run_step() {  # run_step <step> [force] [attempt]
 }
 
 if [ "$PLAN" = runs ]; then
+  [ -f "$STATE/isambard_setup.done" ] || say "setup: first time on this storage, ~2-3 h (venvs, gpt-oss, data); then the YAMLs"
   run_step setup   # skipped once done
   run_step runs force
   finish 0 "runs finished: $RUN_YAMLS. Answers are on the HF repo; judge them with python -m pipeline.run configs/judge/openrouter.yaml"

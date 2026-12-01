@@ -47,18 +47,20 @@ FAIL with what to do; fix the FAILs and run it again. WARNs are for things these
 ## 4. Run
 
 ```bash
-bash model-organisms/scripts/run.sh runs
+bash model-organisms/scripts/run.sh
 ```
 
-One Slurm job on one node: setup (once), then every generation YAML in `model-organisms/configs/generate/`, one after
-another (a model fills all 4 GPUs), each one's answers uploaded to the HF repo. It continues in a new job by itself at
+It checks again on the login node, submits one Slurm job on one node and returns; you can log out. The job checks the
+GPU node, runs setup (once), then every generation YAML in `model-organisms/configs/generate/` one after another (a
+model fills all 4 GPUs): the base runs, then the RL organisms, then each adapter organism and its control. Each run's
+answers are uploaded to the HF repo. It continues in a new job by itself at
 the 24 h limit and skips what is done, so running the same command again after a stop also resumes. About 16-20 h.
 To run only some: `bash model-organisms/scripts/run.sh runs configs/generate/hacking-base.yaml ...`.
 
 ## 5. Follow it
 
 ```bash
-tail -F <DATA_DIR>/pilot_state/progress.log   # per YAML: phase, answers done / expected, rate, ETA (every 5 min)
+tail -F <DATA_DIR>/pilot_state/progress.log   # everything: checks, setup, each YAML's answers done, rate, ETA
 tail -F <DATA_DIR>/pilot_state/STATUS         # every stage's detail
 squeue -u $USER                               # is the job queued or running?
 ```
@@ -66,10 +68,11 @@ squeue -u $USER                               # is the job queued or running?
 `progress.log` reads like:
 
 ```
+2026-12-02 09:58:11Z  plan: 11 generation YAML(s), about 14h29m in all (a first estimate; it is refined as runs finish)
 2026-12-02 10:41:07Z  [3/11] hacking-sdf: preparing (adapter fetch / merge / model load)  (running 0h12m)
 2026-12-02 11:28:40Z  [3/11] hacking-sdf: [######              ] 612/1800 answers (34%), 41/min, ETA 0h29m  (running 0h59m)
 2026-12-02 11:58:02Z  [3/11] hacking-sdf: done in 1h29m
-2026-12-02 11:58:02Z     3/11 done in 4h10m; ~11h40m left at this pace
+2026-12-02 11:58:02Z     3/11 done in 4h10m; ETA ~11h40m for the other 8 (running at 1.1x the first estimate)
 ```
 
 The last line of STATUS starts with `CONTINUING` (nothing to do), `DONE` (tell Feifan) or `FAILED` (tell Feifan; the
@@ -79,7 +82,7 @@ Judging is not on the node (GPU hours): afterwards, on any machine with `OPENROU
 `HF_ARTIFACT_REPO` set, from `model-organisms/`: `python -m pipeline.run --check configs/judge/openrouter.yaml`, then
 `python -m pipeline.run configs/judge/openrouter.yaml`.
 
-The older steps (`bash model-organisms/scripts/run.sh` with no plan: setup, judges, base, lr_test, redwood, stage1,
-gap_base, gt) train organisms and need two nodes.
+The older steps (`bash model-organisms/scripts/run.sh all`: setup, judges, base, lr_test, redwood, stage1, gap_base,
+gt) train organisms and need two nodes.
 
 To stop everything: `scancel -u $USER -n eval-awareness`.

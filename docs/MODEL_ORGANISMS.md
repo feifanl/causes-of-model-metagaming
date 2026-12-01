@@ -169,6 +169,8 @@ once. The node is split into two halves that evaluate side by side; on a single 
 run one after the other, and with `HOST_A`/`HOST_B` half B lives on a second node. Orchestrators chain stages under
 a deadline and upload to the HF repo: `run_sdf_on_gpu_node.sh <deadline> doc_tag_comparison|lr_test|stage1`.
 
-All remaining runs go through `scripts/run.sh`, which an operator starts on the free machine (Isambard-AI: Slurm, 4 x GH200 96 GB nodes, aarch64; jobs of 2 nodes):
-it checks the machine (`scripts/setup.sh check`), then runs setup, judges, base, lr_test, redwood and stage1, then the
-behavioral-gap steps gap_base, gt and probes, stopping on the first failure and resuming from it on rerun. See `ISAMBARD.md`.
+`bash scripts/run.sh` (no arguments) is the one command on Isambard: it checks the login node, submits a one-node
+Slurm job that checks the GPU node, runs setup once and then every generation YAML (base runs, RL organisms,
+adapter pairs), logging checks, setup and each YAML's progress and ETA to `$DATA_DIR/pilot_state/progress.log`, and
+resuming from the first unfinished YAML after a stop. `run.sh all` runs the older training steps (setup, judges,
+base, lr_test, redwood, stage1, gap_base, gt; two nodes). See `ISAMBARD.md`.

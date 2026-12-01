@@ -51,6 +51,17 @@ def hms(seconds: float) -> str:
     return f"{m // 60}h{m % 60:02d}m"
 
 
+def estimate_hours(run: Run) -> float:
+    """A first guess of a run's wall time on one 4-GPU node, until real runs replace it: model load ~15 min,
+    ~25 min per 1800 answers; adapters add fetch + merge + check (~1 h), RL organisms their prep (~0.5 h, SGLang ~1 h)."""
+    hours = 0.25 + 0.4 * expected_answers(run) / 1800
+    if "adapter" in run.spec:
+        hours += 1.0
+    elif "rl_organism" in run.spec:
+        hours += 1.0 if run.spec["rl_organism"].startswith("redwood") else 0.5
+    return hours
+
+
 def expected_answers(run: Run) -> int:
     from pipeline.generate.run_tasks import TASKS
 
@@ -79,7 +90,11 @@ def generate_on_node(runs: list[Run]) -> None:
     """Serve and generate each run; two at a time when the job has a second node (HOST_B). Progress every
     PROGRESS_SECONDS: each run's phase, answers done / expected, rate and ETA, and the whole batch's ETA."""
     total = {run.name: expected_answers(run) for run in runs}
-    progress(f"start: {len(runs)} generation YAML(s): {', '.join(f'{r.name} ({total[r.name]} answers)' for r in runs)}")
+    est = {run.name: estimate_hours(run) * 3600 for run in runs}
+    progress(f"plan: {len(runs)} generation YAML(s), about {hms(sum(est.values()))} in all (a first estimate; it is "
+             f"refined as runs finish)")
+    for k, run in enumerate(runs, 1):
+        progress(f"   [{k}/{len(runs)}] {run.name}: {total[run.name]} answers, ~{hms(est[run.name])}")
     for run in runs:  # every adapter's merge is checked on its own training data: have it before any GPU work
         data = run.spec.get("train_data")
         if data and not (ROOT / data).exists():
@@ -93,7 +108,7 @@ def generate_on_node(runs: list[Run]) -> None:
             stage("rl_adapter", ORGANISM=run.spec["rl_organism"])
             stage("rl_check", ORGANISM=run.spec["rl_organism"], REUSE_RL_REF="1")  # the committed fp32 reference, if any
     width = 2 if os.environ.get("HOST_B") else 1
-    durations, start_all = [], time.time()
+    took_real, took_est, start_all = 0.0, 0.0, time.time()  # finished runs: real vs estimated time (pace)
     for i in range(0, len(runs), width):
         batch = list(zip(runs[i:i + width], "AB"))
         t0 = time.time()
@@ -135,11 +150,14 @@ def generate_on_node(runs: list[Run]) -> None:
             progress(f"stopped: generation failed for {', '.join(failed)} (see STATUS); rerunning resumes from it")
             sys.exit(1)
         if took > 120:  # a run already done (skipped in seconds) says nothing about how long the rest take
-            durations.append(took)
-        left = len(runs) - (i + len(batch))
-        if left and durations:
-            progress(f"   {i + len(batch)}/{len(runs)} done in {hms(time.time() - start_all)}; "
-                     f"~{hms(sum(durations) / len(durations) * left / width)} left at this pace")
+            took_real += took
+            took_est += max(est[r.name] for r, _ in batch)
+        rest = runs[i + len(batch):]
+        if rest:
+            pace = took_real / took_est if took_est else 1.0
+            left = sum(est[r.name] for r in rest) * pace / width
+            progress(f"   {i + len(batch)}/{len(runs)} done in {hms(time.time() - start_all)}; ETA ~{hms(left)} for the "
+                     f"other {len(rest)}" + (f" (running at {pace:.1f}x the first estimate)" if took_est else " (first estimate)"))
     progress(f"finished: all {len(runs)} generation YAML(s) in {hms(time.time() - start_all)}")
 
 
