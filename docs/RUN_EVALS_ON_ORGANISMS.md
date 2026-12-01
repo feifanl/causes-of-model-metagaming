@@ -47,7 +47,7 @@ export HF_TOKEN=<token from Feifan>
 cd model-organisms
 ```
 
-`scripts/setup_gpu_node.sh` does all of this, plus the data downloads, on a fresh Linux GPU node. Read it first:
+`scripts/setup.sh` does all of this, plus the data downloads, on a fresh Linux GPU node. Read it first:
 it assumes our directory layout.
 
 ## 2. Make the bf16 base (once)

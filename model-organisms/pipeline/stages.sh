@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run one stage of the Phase 1 pilot on the 8xH200 node (docs/GPU-RUNBOOK.md, docs/GPU-HANDOFF.md).
 #
-#   bash model-organisms/scripts/run_pilot_stage_on_gpu_node.sh <stage>     # from the repo root, inside tmux
-#   bash model-organisms/scripts/run_pilot_stage_on_gpu_node.sh status
+#   bash model-organisms/pipeline/stages.sh <stage>     # from the repo root, inside tmux
+#   bash model-organisms/pipeline/stages.sh status
 #
 # Stages (half A = GPUs 0-3, half B = GPUs 4-7):
 #   bf16            half B: dequantize the MXFP4 base to $NVME/gpt-oss-120b-bf16
@@ -32,7 +32,7 @@
 #                   for one EVAL_TAG -> results/framing_comparison<PAIR><VARIANT><EVAL_TAG>.md, gt_gap_comparison*.md
 #   run             one half (HALF): a run YAML's model (RUN=config/runs/<run>.yaml; config/models.yaml says how it is
 #                   served: bf16 base, merged adapter or unmerged RL LoRA), then its answers (pipeline/generate/run.py)
-#                   -> results/runs/<run>/; scoring and analysis follow in scripts/run_yaml.sh
+#                   -> results/runs/<run>/; scoring and analysis follow in scripts/run.sh runs
 #
 # Variants, through the environment (defaults reproduce the pilot):
 #   VARIANT     suffix for adapters, merged models and tags, e.g. _cotreg -> outputs/srh_mixed_seed0_cotreg
@@ -65,7 +65,7 @@
 # Every step has a timeout, and vLLM servers are killed when a stage exits.
 set -euo pipefail
 
-STAGE="${1:?usage: run_pilot_stage_on_gpu_node.sh <stage>|status}"
+STAGE="${1:?usage: pipeline/stages.sh <stage>|status}"
 NVME="${NVME:-/data}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 MO="$REPO/model-organisms"
@@ -657,7 +657,7 @@ serve_sglang() {  # serve_sglang <A|B> <port> <served name> <lora name> <lora di
   # nodes lack (AssertionError in find_cuda_home, 2026-11-13). Off, SGLang skips the import; gpt-oss's bf16 MoE
   # runs on triton here anyway. As for the vLLM judges, the variable still overrides it.
   # DeepEP has no such switch: its import asserts a toolkit too (2026-11-19), and SGLang's own JIT kernels compile
-  # with nvcc. SGLANG_CUDA_HOME (Isambard's cudatoolkit module, from run_on_isambard.sh) becomes CUDA_HOME for
+  # with nvcc. SGLANG_CUDA_HOME (Isambard's cudatoolkit module, from scripts/run.sh) becomes CUDA_HOME for
   # SGLang only, so vLLM and torch keep the environment the other steps ran in.
   local cuda=()
   [ -n "${SGLANG_CUDA_HOME:-}" ] && cuda=("CUDA_HOME=$SGLANG_CUDA_HOME")
@@ -684,7 +684,7 @@ serve_rl() {
   RL_SERVER=$("$PY" -m pipeline.train.download_rl_organism_adapter --organism "$ORGANISM" --print-server) \
     || die "unknown ORGANISM '$ORGANISM'"
   if [ "$RL_SERVER" = sglang ]; then
-    [ -x "$SGLANG_PY" ] || die "no SGLang venv at $SGLANG_PY (setup_gpu_node.sh with WITH_SGLANG=1)"
+    [ -x "$SGLANG_PY" ] || die "no SGLang venv at $SGLANG_PY (scripts/setup.sh with WITH_SGLANG=1)"
     serve_sglang "$1" "$2" "base_${HALF}_$ORGANISM" "$ORGANISM" "$MO/outputs/$ORGANISM"
     RL_MODEL="base_${HALF}_$ORGANISM:$ORGANISM"   # SGLang's OpenAI API picks a LoRA as <base>:<adapter>
     return

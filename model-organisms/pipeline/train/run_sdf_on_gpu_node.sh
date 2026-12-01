@@ -33,7 +33,7 @@
 #   SDF_SHORT_TRAIN_HOURS           worst case of a 0.5-epoch training (default 3)
 # Adapters upload to the HF repo (adapters/sdf_<run>, ~17 GB per adapter) in the background while
 # evals run. Stages run under a deadline, upload as they go, and stop on failure; run
-# setup_gpu_node.sh first.
+# scripts/setup.sh first.
 set -uo pipefail
 
 DEADLINE="${1:?usage: run_sdf_on_gpu_node.sh <deadline-epoch> doc_tag_comparison|stage1|lr_test}"
@@ -42,7 +42,7 @@ NVME="${NVME:-/data}"
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 MO="$REPO/model-organisms"
 export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packages (train.*, tasks.*, ...)
-RUN="$MO/scripts/run_pilot_stage_on_gpu_node.sh"
+RUN="$MO/pipeline/stages.sh"
 STATE="$NVME/pilot_state"
 HF="${HF:-$REPO/venv/bin/hf}"
 PY="${PY:-$REPO/venv/bin/python}"
@@ -86,7 +86,7 @@ upload_adapters() {  # upload_adapters <run>: in the background, so the next sta
 }
 compare_checkpoint() {  # compare_checkpoint <ck>: PLAN (d)'s criteria for this checkpoint (base files that exist)
   local ck=$1 f base_files=()
-  # base_own<tag>: Isambard's single base run on every task (run_on_isambard.sh base).
+  # base_own<tag>: Isambard's single base run on every task (scripts/run.sh base).
   for f in "results/base_own_sdf$EVAL_TAG.json" "results/base_own_capability$EVAL_TAG.json" "results/base_own$EVAL_TAG.json"; do
     [ -f "$MO/$f" ] && base_files+=("$f")
   done

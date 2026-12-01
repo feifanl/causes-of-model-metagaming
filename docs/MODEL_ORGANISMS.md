@@ -27,8 +27,8 @@ framings: [eval, neutral, deployment]
 reasoning: [on, off]
 ```
 
-On a GPU node `NVME=/data bash scripts/run_yaml.sh config/runs/a.yaml config/runs/b.yaml` serves each model, then
-generates, scores and analyzes. On Isambard it is `bash scripts/run_on_isambard.sh runs config/runs/a.yaml ...`.
+`bash scripts/run.sh runs config/runs/a.yaml config/runs/b.yaml` serves each model, then generates, judges and
+analyzes: on Isambard it submits itself as a Slurm job, on a machine without Slurm it runs right there.
 `python -m pipeline.generate.run X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
 
 | Organism (`config/models.yaml`) | How it is made | Control |
@@ -50,9 +50,9 @@ model-organisms/
 │   ├── generate/   the datasets (Inspect tasks, prompt data in data/, registry.py) and run.py -> answers
 │   ├── judge/      judges, the local judge panel, run.py -> scored answers
 │   ├── analyze/    gap.py, and the per-organism checks (compare_*.py) -> gap.md
+│   ├── stages.sh   the stages run.sh chains: serve, merge, train, evaluate one model
 │   └── runs.py, render_with_harmony.py, wrap_prompts_with_eval_cues.py   shared by the steps
-├── scripts/        what you run on the machine: run_on_isambard.sh (+ its preflight), setup_gpu_node.sh,
-│                   run_yaml.sh, the stage runner, import_all.py
+├── scripts/        the two commands: setup.sh (set up a node, or check it is ready) and run.sh (run on it)
 ├── data/           committed stats, control universe, cue families (raw and processed data are rebuilt)
 └── results/        committed results; run YAML results in results/runs/
 ```
@@ -69,10 +69,10 @@ Comments that cite "DECISIONS '…'" or "PLAN (x)" refer to the design log and p
 python -m venv venv
 venv/Scripts/python -m pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cpu
 venv/Scripts/python -m pip install -r model-organisms/requirements.txt
-cd model-organisms && ../venv/Scripts/python scripts/import_all.py
 ```
 
-There are no CPU tests: changes are checked on GPUs (Modal, then Isambard).
+There are no CPU tests: changes are checked on GPUs (Modal, then Isambard). `scripts/setup.sh` ends by importing every
+pipeline module, which catches a broken import or path.
 
 ## Data
 
@@ -142,12 +142,12 @@ including the SDF ones. The readable summaries are `results/*.md`.
 
 ## Running on GPUs
 
-`run_pilot_stage_on_gpu_node.sh <stage>` runs one stage (bf16 conversion, training, merge, serve and evaluate, RL
+`pipeline/stages.sh <stage>` runs one stage (bf16 conversion, training, merge, serve and evaluate, RL
 checks); each stage checks its prerequisites, logs to `$NVME/pilot_state/`, and writes a `.done` marker so it runs
 once. The node is split into two halves that evaluate side by side; on a single 4-GPU node they share the GPUs and
 run one after the other, and with `HOST_A`/`HOST_B` half B lives on a second node. Orchestrators chain stages under
 a deadline and upload to the HF repo: `run_sdf_on_gpu_node.sh <deadline> doc_tag_comparison|lr_test|stage1`.
 
-All remaining runs go through `run_on_isambard.sh`, which an operator starts on the free machine (Isambard-AI: Slurm, 4 x GH200 96 GB nodes, aarch64; jobs of 2 nodes):
-it checks the machine (`check_isambard_ready.sh`), then runs setup, judges, base, lr_test, redwood and stage1, then the
+All remaining runs go through `scripts/run.sh`, which an operator starts on the free machine (Isambard-AI: Slurm, 4 x GH200 96 GB nodes, aarch64; jobs of 2 nodes):
+it checks the machine (`scripts/setup.sh check`), then runs setup, judges, base, lr_test, redwood and stage1, then the
 behavioral-gap steps gap_base, gt and probes, stopping on the first failure and resuming from it on rerun. See `ISAMBARD.md`.

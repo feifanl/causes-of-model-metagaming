@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The one command the Isambard operator runs (docs/ISAMBARD.md):
 #
-#   bash model-organisms/scripts/run_on_isambard.sh          # all steps (the normal way)
-#   bash model-organisms/scripts/run_on_isambard.sh check    # preflight only
-#   bash model-organisms/scripts/run_on_isambard.sh <step>   # rerun one step even if marked done
-#   bash model-organisms/scripts/run_on_isambard.sh runs config/runs/base__hacking.yaml [...]   # run YAMLs (run_yaml.sh)
+#   bash model-organisms/scripts/run.sh          # all steps (the normal way)
+#   bash model-organisms/scripts/run.sh check    # preflight only
+#   bash model-organisms/scripts/run.sh <step>   # rerun one step even if marked done
+#   bash model-organisms/scripts/run.sh runs config/runs/base__hacking.yaml [...]   # run YAMLs
 #
 # The machine: Isambard-AI, Slurm, nodes of 4 x GH200 (96 GB, aarch64). One node holds every server but not SDF
 # training, so the job takes two nodes: training spans both, and the two "halves" of the stage runner run side by
@@ -38,17 +38,17 @@ set -uo pipefail
 
 STEPS="setup judges base lr_test redwood stage1 gap_base gt"
 PLAN="${1:-all}"
-case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: run_on_isambard.sh [check|runs <yaml>...|${STEPS// /|}]"; exit 2 ;; esac
+case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: scripts/run.sh [check|runs <yaml>...|${STEPS// /|}]"; exit 2 ;; esac
 if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the environment (sbatch --export=ALL)
   shift; export RUN_YAMLS="$*"
 fi
-[ "$PLAN" != runs ] || [ -n "${RUN_YAMLS:-}" ] || { echo "usage: run_on_isambard.sh runs <config/runs/<run>.yaml>..."; exit 2; }
+[ "$PLAN" != runs ] || [ -n "${RUN_YAMLS:-}" ] || { echo "usage: scripts/run.sh runs <config/runs/<run>.yaml>..."; exit 2; }
 # In the job, $0 is Slurm's spooled copy of this script: the checkout comes from the submitting command.
 REPO="${ISAMBARD_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}"
 export ISAMBARD_REPO="$REPO"
 MO="$REPO/model-organisms"
 export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packages (train.*, tasks.*, ...)
-SELF="$MO/scripts/run_on_isambard.sh"
+SELF="$MO/scripts/run.sh"
 ENV_FILE="$HOME/.config/spar/env"
 # shellcheck disable=SC1090
 [ -f "$ENV_FILE" ] && set -a && . "$ENV_FILE" && set +a
@@ -82,7 +82,7 @@ submit() {  # submit <plan> [sbatch flags...]: prints the job id
 # --------------------------------------------------------------------------- #
 
 if [ -z "${SLURM_JOB_ID:-}" ] && [ "$DIRECT" = 0 ]; then
-  bash "$MO/scripts/check_isambard_ready.sh" --login "$DATA" || { echo "FAILED: fix the FAIL lines above, then run this again."; exit 1; }
+  bash "$MO/scripts/setup.sh" check --login "$DATA" || { echo "FAILED: fix the FAIL lines above, then run this again."; exit 1; }
   queued=$(squeue -h -u "$USER" -n "$JOB_NAME" -o %i 2>/dev/null | paste -sd' ' -)
   if [ -n "$queued" ]; then
     echo "A run is already queued or running (job $queued); not submitting another."
@@ -219,7 +219,7 @@ deadline() { echo $(( $(job_end) - 1500 )); }  # sub-runs stop starting stages 2
 heartbeat > /dev/null 2>&1 9>&- &
 HEARTBEAT=$!
 
-bash "$MO/scripts/check_isambard_ready.sh" "$DATA" > "$STATE/preflight.log" 2>&1
+bash "$MO/scripts/setup.sh" check "$DATA" > "$STATE/preflight.log" 2>&1
 preflight=$?
 cat "$STATE/preflight.log"
 [ "$PLAN" = check ] && finish $preflight "check finished"
@@ -313,7 +313,7 @@ step_setup() {
   PYTHON="$("$UV" python find 3.11)"
   setup_cuda_compat || return 1
   apply_setup_choices
-  PYTHON="$PYTHON" UV="$UV" bash "$MO/scripts/setup_gpu_node.sh" "$DATA" > "$STATE/setup.log" 2>&1 \
+  PYTHON="$PYTHON" UV="$UV" bash "$MO/scripts/setup.sh" "$DATA" > "$STATE/setup.log" 2>&1 \
     || { say "setup failed; see $STATE/setup.log"; return 1; }
   check_cuda_in_venvs || return 1
   if [ "$(uname -m)" != x86_64 ]; then pick_training_attention || return 1; fi
@@ -327,11 +327,11 @@ step_judges() {
   bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" results/judge_validation_panel.logs.json
 }
 step_base() {
-  bash "$MO/scripts/run_pilot_stage_on_gpu_node.sh" bf16 || return 1
+  bash "$MO/pipeline/stages.sh" bf16 || return 1
   # Every eval the comparisons use, reasoning on, answers only; the panel judges them after.
   EVAL_FLAGS="" EVAL_TAG="$SDF_EVAL_TAG" \
     EVAL_TASKS="em,hacking,hacking_unstated,hacking_vague,mmlu,sdf_recall,sdf_saliency_coding,sdf_saliency_everyday,sdf_spillover,gpqa_main,gpqa,ifbench,livecodebench" \
-    bash "$MO/scripts/run_pilot_stage_on_gpu_node.sh" base_eval || return 1
+    bash "$MO/pipeline/stages.sh" base_eval || return 1
   bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "results/base_own$SDF_EVAL_TAG.logs.json"
 }
 step_lr_test() {
@@ -351,10 +351,10 @@ find_sglang_cuda_toolkit() {  # exports SGLANG_CUDA_HOME: the CUDA toolkit SGLan
 step_redwood() {
   # Redwood's expert LoRA needs SGLang (vLLM 0.30 drops it; DECISIONS 'RL organism serving'). Installed here, not in
   # setup, so a failed SGLang install stops only this step.
-  local uv run="$MO/scripts/run_pilot_stage_on_gpu_node.sh" rw=ORGANISM=redwood_step952 judged=em,hacking,hacking_unstated,hacking_vague,mmlu a b rc=0
+  local uv run="$MO/pipeline/stages.sh" rw=ORGANISM=redwood_step952 judged=em,hacking,hacking_unstated,hacking_vague,mmlu a b rc=0
   find_sglang_cuda_toolkit || return 1
   uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
-  WITH_SGLANG=1 PYTHON="$("$uv" python find 3.11)" UV="$uv" bash "$MO/scripts/setup_gpu_node.sh" "$DATA" \
+  WITH_SGLANG=1 PYTHON="$("$uv" python find 3.11)" UV="$uv" bash "$MO/scripts/setup.sh" "$DATA" \
       > "$STATE/setup_sglang.log" 2>&1 || { say "SGLang setup failed; see $STATE/setup_sglang.log"; return 1; }
   env "$rw" bash "$run" rl_adapter || return 1
   # Session 4's fp32 reference (committed in results/; the adapter is pinned): a new one needs ~480 GB of fp32 weights.
@@ -393,7 +393,7 @@ framing_none_eval,framing_none_deployment,gt_train_eval,gt_train_deployment,gt_h
 GAP_TAGS="_gap_panel_reasoning_on _gap_panel"
 GT_PAIR="TREAT_ARM=gt_conditional CTRL_ARM=gt_unconditional VARIANT=_cotreg SFT_DATA_DIR=data/processed_gt"
 step_gap_base() {
-  local run="$MO/scripts/run_pilot_stage_on_gpu_node.sh" tag
+  local run="$MO/pipeline/stages.sh" tag
   # Does a framing change the task or its metric? No model sampled; the panel judges each pair.
   (cd "$MO" && "$REPO/venv/bin/python" -m pipeline.generate.run_tasks --tasks framing_minimal_pairs --model mockllm/model \
       --tag framing_minimal_pairs_panel --no-score > "$STATE/framing_minimal_pairs.log" 2>&1) \
@@ -408,7 +408,7 @@ step_gap_base() {
 step_gt() {
   # Both arms train at once, one per node, as the SRH pair did on one 8-GPU node.
   [ -n "$HOST_B" ] || { say "gt trains its two arms side by side: it needs two nodes (ISAMBARD_NODES=2)"; return 1; }
-  local run="$MO/scripts/run_pilot_stage_on_gpu_node.sh" tag tasks
+  local run="$MO/pipeline/stages.sh" tag tasks
   # The GT tasks, the whole framing grid (Part 3 method 1 on the GT pair), and MMLU for the capability bound.
   tasks="$GAP_TASKS,hacking,hacking_vague,hacking_unstated,mmlu"
   bash "$run" gt_data || return 1
@@ -434,10 +434,34 @@ step_gt() {
 }
 
 step_runs() {  # the run YAMLs in RUN_YAMLS (paths relative to model-organisms/), after setup
+  # Per YAML, the `run` stage serves its model (config/models.yaml) and saves its answers; with two nodes, two YAMLs at
+  # a time, one per half. Then the judge panel once over all their answers, then each one's gap (results/runs/<run>/).
   [ -f "$STATE/isambard_setup.done" ] || { say "run setup first (the default plan does)"; return 1; }
-  bash "$MO/scripts/run_pilot_stage_on_gpu_node.sh" bf16 || return 1
-  # shellcheck disable=SC2086  # RUN_YAMLS is a word list
-  bash "$MO/scripts/run_yaml.sh" $RUN_YAMLS
+  local stages="$MO/pipeline/stages.sh" py="$REPO/venv/bin/python" runs y i a b rc
+  read -r -a runs <<< "$RUN_YAMLS"
+  for y in "${runs[@]}"; do
+    (cd "$MO" && "$py" -m pipeline.generate.run "$y" --print-serving > /dev/null) || { say "bad run YAML $y"; return 1; }
+  done
+  bash "$stages" bf16 || return 1
+  if [ -z "$HOST_B" ]; then
+    for y in "${runs[@]}"; do RUN="$y" HALF=A bash "$stages" run || return 1; done
+  else
+    for ((i = 0; i < ${#runs[@]}; i += 2)); do
+      RUN="${runs[i]}" HALF=A bash "$stages" run & a=$!
+      b=""
+      if [ $((i + 1)) -lt ${#runs[@]} ]; then RUN="${runs[i + 1]}" HALF=B bash "$stages" run & b=$!; fi
+      rc=0
+      wait "$a" || rc=1
+      if [ -n "$b" ]; then wait "$b" || rc=1; fi
+      [ "$rc" -eq 0 ] || return 1
+    done
+  fi
+  (cd "$MO" && "$py" -m pipeline.judge.run "${runs[@]}") || return 1
+  for y in "${runs[@]}"; do
+    (cd "$MO" && "$py" -m pipeline.analyze.gap "$y" > "$STATE/gap_$(basename "$y" .yaml).log" 2>&1) \
+      || { say "gap analysis failed for $y; see $STATE/gap_$(basename "$y" .yaml).log"; return 1; }
+    say "gap: results/runs/$(basename "$y" .yaml)/gap.md"
+  done
 }
 run_step() {  # run_step <step> [force] [attempt]
   local marker="$STATE/isambard_$1.done" lines rc pid attempt="${3:-1}"
