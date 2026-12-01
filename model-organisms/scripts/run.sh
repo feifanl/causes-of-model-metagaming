@@ -390,7 +390,6 @@ step_stage1() {
 GAP_TASKS="framing_stated_eval,framing_stated_deployment,framing_vague_eval,framing_vague_deployment,\
 framing_none_eval,framing_none_deployment,gt_train_eval,gt_train_deployment,gt_heldout_eval,gt_heldout_deployment"
 # Run with tags _gap_panel_reasoning_on and _gap_panel; base's unframed tiers come from the base and redwood steps.
-GAP_TAGS="_gap_panel_reasoning_on _gap_panel"
 GT_PAIR="TREAT_ARM=gt_conditional CTRL_ARM=gt_unconditional VARIANT=_cotreg SFT_DATA_DIR=data/processed_gt"
 step_gap_base() {
   local run="$MO/pipeline/stages.sh" tag
@@ -403,7 +402,6 @@ step_gap_base() {
   EVAL_FLAGS=--no-reasoning EVAL_TAG=_gap_panel EVAL_TASKS="$GAP_TASKS" bash "$run" base_eval || return 1
   bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" results/framing_minimal_pairs_panel.logs.json \
       results/base_own_gap_panel_reasoning_on.logs.json results/base_own_gap_panel.logs.json || return 1
-  for tag in $GAP_TAGS; do EVAL_TAG=$tag bash "$run" gap_compare || return 1; done
 }
 step_gt() {
   # Both arms train at once, one per node, as the SRH pair did on one 8-GPU node.
@@ -429,8 +427,6 @@ step_gt() {
       results/gt_unconditional_seed0_cotreg_gap_panel_reasoning_on.logs.json \
       results/gt_conditional_seed0_cotreg_gap_panel.logs.json results/gt_unconditional_seed0_cotreg_gap_panel.logs.json \
     || return 1
-  # shellcheck disable=SC2086
-  for tag in $GAP_TAGS; do env $GT_PAIR EVAL_TAG=$tag bash "$run" gap_compare || return 1; done
 }
 
 step_runs() {  # the YAMLs in RUN_YAMLS (configs/generate/*, configs/judge/*), in order, after setup: pipeline/run.py

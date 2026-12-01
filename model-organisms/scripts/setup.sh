@@ -257,7 +257,7 @@ from pathlib import Path
 root = Path(sys.argv[1])
 sys.path.insert(0, str(root))
 skip = {"pipeline.train.checks.check_tinker_merge_on_tiny_model"}
-names = sorted(".".join(f.relative_to(root).with_suffix("").parts) for d in ("pipeline", "analysis") for f in (root / d).rglob("*.py")
+names = sorted(".".join(f.relative_to(root).with_suffix("").parts) for f in (root / "pipeline").rglob("*.py")
                if "third_party" not in f.parts and f.stem != "__init__")
 failed = []
 for name in (n for n in names if n not in skip):

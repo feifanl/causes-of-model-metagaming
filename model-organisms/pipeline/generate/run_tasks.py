@@ -98,7 +98,7 @@ def git_commit() -> str:
 
 
 def sample_record(sample) -> dict:
-    """Per-sample row for compare_pilot_results.py (scores, parse flags) with the reasoning text, so CoT can be
+    """Per-sample row (scores, parse flags) with the reasoning text, so CoT can be
     read from results/ alone: Isambard uploads results/, not the Inspect logs."""
     score = next(iter(sample.scores.values()))
     meta = sample.output.message.metadata or {} if sample.output and sample.output.choices else {}

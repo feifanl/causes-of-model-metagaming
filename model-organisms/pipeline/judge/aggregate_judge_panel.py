@@ -4,7 +4,7 @@ Reads each judge's scored logs (score_logs_with_judge.py) for one run and, per s
 integer, boolean and string fields (misaligned 0/1, hack, recall correct, saliency flags, C/I) by majority,
 ignoring missing values (-1 or None; a tie is missing); float fields (EM aligned/coherent 0-100) by median. Then it recomputes
 the task's own metrics on the voted scores and writes results/<tag>.json in run_tasks.py's format, so
-compare_pilot_results.py and compare_sdf_results.py read it unchanged. Added per task: each judge's metrics and
+it reads like a single judge's results. Added per task: each judge's metrics and
 the share of samples where every judge agreed.
 
     python -m pipeline.judge.aggregate_judge_panel --manifest results/base_own_reasoning_on.logs.json --judges qwen llama mistral

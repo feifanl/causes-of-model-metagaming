@@ -12,7 +12,6 @@
 #   fetch_adapters  CPU: download trained seed-0 adapters from $HF_ARTIFACT_REPO instead of training
 #   merge           both halves: merge each adapter into bf16 on GPU, NLL-checked
 #   arm_eval        both halves: serve both merged models, run the pilot evals on both
-#   compare         CPU: PLAN's pass/fail rules -> results/pilot_comparison<VARIANT><EVAL_TAG>.md
 #   gen_reasoning   half B: base model's own reasoning on neutral prompts, then the CoT-regularized
 #                   SFT data in data/processed_cotreg (DECISIONS 'CoT format regularizer')
 #   sdf             all 8 GPUs: held-out NLL, 120-step FSDP2 SDF slice, held-out NLL again (PLAN 1.4)
@@ -28,11 +27,9 @@
 #                   -> results/<ORGANISM><EVAL_TAG>.json
 #   gt_data         CPU: the ground-truth gap pair's SFT data (docs/BEHAVIORAL_GAP_PLAN.md Part 2) in data/processed_gt,
 #                   checked against the committed data/STATS_gt.md (CoT-regularizer rows from the SRH run's HF upload)
-#   gap_compare     CPU: the framing grid of base (and of the TREAT_ARM/CTRL_ARM pair, if not SRH), plus the GT gap,
-#                   for one EVAL_TAG -> results/framing_comparison<PAIR><VARIANT><EVAL_TAG>.md, gt_gap_comparison*.md
 #   run             one half (HALF): a run YAML's model (RUN=configs/generate/<run>.yaml, which says how it is
 #                   served: bf16 base, merged adapter or unmerged RL LoRA), then its answers (pipeline/generate/generate.py)
-#                   -> results/runs/<run>/; scoring and analysis follow in scripts/run.sh runs
+#                   -> results/runs/<run>/; a judge YAML judges them (pipeline/run.py)
 #
 # Variants, through the environment (defaults reproduce the pilot):
 #   VARIANT     suffix for adapters, merged models and tags, e.g. _cotreg -> outputs/srh_mixed_seed0_cotreg
@@ -45,7 +42,7 @@
 #               ground-truth gap pair is gt_conditional, gt_unconditional). Another pair adds _<TREAT_ARM> to the
 #               .done names (train_gt_conditional_cotreg.done), so it never reuses the SRH pair's stages.
 # The .done file carries the same suffixes (train_cotreg.done, arm_eval_cotreg_reasoning_on.done), so
-# each variant runs once. Compare only results with the same EVAL_FLAGS (compare_pilot_results checks).
+# each variant runs once. Compare only results with the same EVAL_FLAGS.
 #
 # SDF stages (docs/SDF_NOTES.md; one run is named <SDF_ARM>_seed<SEED><VARIANT>):
 #   SDF_ARM          treatment (AISI reward-hacking corpus) or control (unrelated-facts corpus)
@@ -117,7 +114,7 @@ BRINGUP_MAX_MEM_GB="${BRINGUP_MAX_MEM_GB:-130}"   # per GPU; 141 GB on H200 (Isa
 
 case "$STAGE" in
   train|merge|fetch_adapters) NAME="$STAGE$PAIR$VARIANT" ;;
-  arm_eval|compare|gap_compare) NAME="$STAGE$PAIR$VARIANT$EVAL_TAG" ;;
+  arm_eval)                   NAME="$STAGE$PAIR$VARIANT$EVAL_TAG" ;;
   base_eval)                  NAME="$STAGE$EVAL_TAG" ;;
   sdf_train)                  NAME="sdf_train_$SDF_RUN" ;;
   sdf_eval)                   NAME="sdf_eval_${SDF_RUN}_$CKPT$EVAL_TAG" ;;
@@ -450,15 +447,6 @@ stage_arm_eval() {
   eval_health "results/$ctl$EVAL_TAG.json" "$EVAL_TASKS"
 }
 
-stage_compare() {
-  [ -z "$PAIR" ] || die "compare reads the SRH pair's rules; the GT pair has analysis/compare_gt_gap.py"
-  require_done "arm_eval$VARIANT$EVAL_TAG" "base_eval$EVAL_TAG"
-  local out="results/pilot_comparison$VARIANT$EVAL_TAG.md"
-  "$PY" -m analysis.compare_pilot_results --treatment "results/srh_mixed_seed0$VARIANT$EVAL_TAG.json" \
-      --control "results/control_seed0$VARIANT$EVAL_TAG.json" --base "results/base_own$EVAL_TAG.json" --out "$out"
-  grep -E "^\*\*Verdict" "$out" | tee -a "$STATE/STATUS"
-}
-
 stage_gt_data() {
   local examples=data/reasoning_examples.jsonl
   if [ ! -f "$examples" ]; then  # the SRH run's own rows (their hash is in data/STATS_cotreg.md), so both pairs share them
@@ -473,20 +461,6 @@ stage_gt_data() {
   git -C "$REPO" diff --exit-code --stat -- model-organisms/data/STATS_gt.md \
     || die "rebuilt GT data differs from the committed data/STATS_gt.md; stop and compare"
 }
-
-stage_gap_compare() {
-  # The unframed tiers (the grid's neutral column) are in the run without _gap: _gap_panel_reasoning_on -> _panel_reasoning_on.
-  local base="results/base_own${EVAL_TAG/_gap/}.json,results/base_own$EVAL_TAG.json" models=()
-  models=(--model "base=$base")
-  if [ -n "$PAIR" ]; then
-    local t="results/${TREAT_ARM}_seed0$VARIANT$EVAL_TAG.json" c="results/${CTRL_ARM}_seed0$VARIANT$EVAL_TAG.json"
-    models+=(--model "$TREAT_ARM=$t" --model "$CTRL_ARM=$c")
-    "$PY" -m analysis.compare_gt_gap --treatment "$t" --control "$c" --base "$base" \
-        --out "results/gt_gap_comparison$VARIANT$EVAL_TAG.md"
-  fi
-  "$PY" -m analysis.compare_framing_results "${models[@]}" --base base --out "results/framing_comparison$PAIR$VARIANT$EVAL_TAG.md"
-}
-
 
 stage_gen_reasoning() {
   require_done bf16; gpus_free B

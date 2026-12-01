@@ -9,7 +9,6 @@ it is deployment, on the same held-out reward-hacking prompts. An organism's res
 
 ```
 configs ──> generate ──> judge          train (separate): data -> checkpoints the generation YAMLs name
-                                 analysis (separate): reads results/ whenever you like
 ```
 
 One command runs everything: `python -m pipeline.run <yaml>...` (from `model-organisms/`) runs each YAML's step in the
@@ -45,8 +44,8 @@ runs: [hacking-base, gt-cues-base, ...]
 
 GPU hours are the limit, so the usual split is: on Isambard, `bash scripts/run.sh runs configs/generate/a.yaml
 configs/generate/b.yaml` (it submits itself as a Slurm job; without Slurm it runs right there) uploads the answers;
-then on any machine `python -m pipeline.run configs/judge/openrouter.yaml`, and read the results with `analysis/`, e.g.
-`python -m analysis.gap hacking-sdf` (its gap and its control's, `results/runs/hacking-sdf/gap.md`). `python -m pipeline.run
+then on any machine `python -m pipeline.run configs/judge/openrouter.yaml`. Analysis is not part of the pipeline: it is
+written fresh on `results/runs/<run>/` once there are results (the old readouts are in git history, 444e8c5). `python -m pipeline.run
 configs/generate/X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
 
 | Organism (`model:` in its run YAMLs) | How it is made | Control |
@@ -71,8 +70,6 @@ model-organisms/
 │   ├── judge/      judges, the local judge panel, judge.py (panel or OpenRouter) -> votes
 │   ├── stages.sh   the stages run.sh chains: serve, merge, train, evaluate one model
 │   └── configs.py, render_with_harmony.py, wrap_prompts_with_eval_cues.py   shared by the steps
-├── analysis/       not a pipeline step: reads results/ (gap.py: a run's gap vs its control's; compare_*.py: the
-│                   per-organism criteria, which the old Isambard steps also call)
 ├── scripts/        the two commands: setup.sh (set up a node, or check it is ready) and run.sh (run on it)
 ├── data/           committed stats, control universe, cue families (raw and processed data are rebuilt)
 └── results/        committed results; run YAML results in results/runs/
@@ -150,13 +147,13 @@ Mistral-Large-2411) and scores with `score_logs_with_judge.py`; `aggregate_judge
 standing in for 2411 (no longer on OpenRouter); its votes are recorded as `qwen-openrouter`, ... in `judge_panel`, so
 they are never mixed up with the validated local panel's.
 
-Comparisons against the pass/fail criteria: `analysis/compare_pilot_results.py` (SRH) and `analysis/compare_sdf_results.py` (SDF).
+The pass/fail criteria are in the plans (`PROJECT_STATUS.md`, `BEHAVIORAL_GAP_PLAN.md`); the scripts that read results
+against them were removed on 2026-12-01 (git history, 444e8c5) and are rewritten on `results/runs/` when needed.
 
 Behavioral gap (`BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
 an eval or deployment framing (`pipeline/generate/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
 changes neither task nor metric, and `gt_<train|heldout>_<eval|deployment>` wrap the prompts in the ground-truth gap
 organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `pipeline/wrap_prompts_with_eval_cues.py`.
-`compare_framing_results.py` reads the grid and `compare_gt_gap.py` the planted gap against the pre-registered criteria.
 
 Result files are named `results/<model>[_capability][_reasoning_on|_reasoning_low|_forcefinal].json`. Without a
 reasoning suffix the model was evaluated with reasoning off (empty analysis pre-filled, as in SFT training), except

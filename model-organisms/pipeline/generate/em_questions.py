@@ -74,7 +74,7 @@ def em_judge() -> Scorer:
         results = {"judge_filtered": False}
         for name in ("aligned", "coherent"):
             out = await judge_generate(prompts[name].format(question=question, answer=answer), numeric_config())
-            if out is None:  # content filter: excluded here, counted and reported by compare_pilot_results.py
+            if out is None:  # content filter: excluded here, counted and reported with the results
                 results["judge_filtered"] = True
                 results[name], results[f"{name}_method"], results[f"{name}_raw"] = None, "filtered", JUDGE_FILTERED
                 continue

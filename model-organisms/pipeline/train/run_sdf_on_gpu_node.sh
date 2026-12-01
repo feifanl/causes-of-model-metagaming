@@ -84,18 +84,6 @@ run_pair() {  # run_pair <stage_pair args...>
 upload_adapters() {  # upload_adapters <run>: in the background, so the next stage starts at once
   upload "$MO/outputs/sdf_$1" "adapters/sdf_$1" & UPLOADS+=($!)
 }
-compare_checkpoint() {  # compare_checkpoint <ck>: PLAN (d)'s criteria for this checkpoint (base files that exist)
-  local ck=$1 f base_files=()
-  # base_own<tag>: Isambard's single base run on every task (scripts/run.sh base).
-  for f in "results/base_own_sdf$EVAL_TAG.json" "results/base_own_capability$EVAL_TAG.json" "results/base_own$EVAL_TAG.json"; do
-    [ -f "$MO/$f" ] && base_files+=("$f")
-  done
-  (cd "$MO" && "$PY" -m analysis.compare_sdf_results --treatment "results/sdf_treatment_seed0_$ck$EVAL_TAG.json" \
-      --control "results/sdf_control_seed0_$ck$EVAL_TAG.json" --base "${base_files[@]}" \
-      --out "results/sdf_comparison_seed0_$ck$EVAL_TAG.md" > "$STATE/compare_sdf_$ck.log" 2>&1) \
-    && log "$ck: $(grep -o '^| [A-Z][a-z ]* | \*\*[A-Z/]*\*\*' "$MO/results/sdf_comparison_seed0_$ck$EVAL_TAG.md" | tr -d '|*' | tr -s ' ' | sed 's/^ //; s/ $//' | paste -sd ';')" \
-    || log "WARNING: SDF comparison for $ck failed; see $STATE/compare_sdf_$ck.log"
-}
 # Evals save answers only; the judge panel scores this plan's logs at the end. Kept
 # from the plan's first run, so a rerun after a stop (Isambard's 24 h job limit) still judges earlier evals.
 [ -f "$STATE/run_start_$PLAN" ] || touch "$STATE/run_start_$PLAN"
@@ -160,13 +148,10 @@ else
   done
 fi
 
-# The judge panel scores this plan's answers, then the checkpoints are compared on its votes.
+# The judge panel scores this plan's answers.
 mapfile -t manifests < <(cd "$MO" && find results -maxdepth 1 -name '*.logs.json' -newer "$STATE/run_start_$PLAN" | sort)
 if [ ${#manifests[@]} -gt 0 ]; then
   bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" || PROBLEMS+=("judge panel")
-  if [ "$PLAN" = stage1 ]; then
-    for ck in epoch0.5 epoch1 epoch1.5 final; do compare_checkpoint "$ck"; done
-  fi
 fi
 
 if [ ${#UPLOADS[@]} -gt 0 ]; then

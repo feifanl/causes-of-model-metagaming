@@ -12,7 +12,7 @@ A YAML's kind says its step (pipeline/configs.py):
                                   consecutive generation YAMLs run two at a time, one per node.
     configs/judge/<name>.yaml     judge those of its runs that have answers (pipeline/judge/judge.py): each judge's
                                   verdicts and their vote, results/runs/<run>/reasoning_<on|off>.json
-Analysis is not a step: it reads results/ afterwards (analysis/, e.g. python -m analysis.gap hacking-sdf).
+Analysis is not part of the pipeline: it reads results/runs/ afterwards.
 Every YAML is read and checked before anything starts.
 """
 
