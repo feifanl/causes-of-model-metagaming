@@ -766,6 +766,12 @@ if [ "$STAGE" = status ]; then
   exit 0
 fi
 declare -F "stage_$STAGE" >/dev/null || die "unknown stage"
+# A done marker lives with the state (DATA_DIR) but rl_adapter writes into the checkout: a fresh or cleaned checkout
+# has the marker and no adapter (SGLang then read the missing path as an HF repo id, 2026-12-01). Redo it then.
+if [ "$STAGE" = rl_adapter ] && [ -f "$STATE/$NAME.done" ] && [ ! -f "$MO/outputs/$ORGANISM/adapter_config.json" ]; then
+  log "done marker but no outputs/$ORGANISM/adapter_config.json in this checkout: preparing it again"
+  rm -f "$STATE/$NAME.done"
+fi
 if [ -f "$STATE/$NAME.done" ]; then log "already done (delete $STATE/$NAME.done to rerun)"; exit 0; fi
 case "$STAGE" in
   sdf_train) log "start (SDF_DATA_DIR=$SDF_DATA_DIR SDF_TRAIN_FLAGS='$SDF_TRAIN_FLAGS')" ;;
