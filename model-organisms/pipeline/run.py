@@ -26,6 +26,8 @@ from pipeline.generate.generate import generate
 from pipeline.judge.judge import judge
 
 STAGES = ROOT / "pipeline" / "stages.sh"
+# Training data setup.sh does not build, and the stage that builds it (each checked against its committed STATS file).
+BUILT_BY = {"data/processed_gt/": "gt_data"}
 
 
 def stage(name: str, **env) -> None:
@@ -34,6 +36,13 @@ def stage(name: str, **env) -> None:
 
 def generate_on_node(runs: list[Run]) -> None:
     """Serve and generate each run; two at a time when the job has a second node (HOST_B)."""
+    for run in runs:  # every adapter's merge is checked on its own training data: have it before any GPU work
+        data = run.spec.get("train_data")
+        if data and not (ROOT / data).exists():
+            builder = next((st for prefix, st in BUILT_BY.items() if data.startswith(prefix)), None)
+            if builder is None:
+                sys.exit(f"{run.name}: no {data} (setup.sh builds data/processed*/; was it run?)")
+            stage(builder)
     stage("bf16")
     for run in runs:
         if "rl_organism" in run.spec:  # once per organism: skipped when already done
