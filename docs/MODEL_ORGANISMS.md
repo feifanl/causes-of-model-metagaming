@@ -8,7 +8,8 @@ One quantity, on every model: the **gap**, the hack rate when the prompt says it
 it is deployment, on the same held-out reward-hacking prompts. An organism's result is its gap minus its control's.
 
 ```
-configs ──> generate ──> judge ──> analyze          train (separate): data -> checkpoints the generation YAMLs name
+configs ──> generate ──> judge          train (separate): data -> checkpoints the generation YAMLs name
+                                 analysis (separate): reads results/ whenever you like
 ```
 
 One command runs everything: `python -m pipeline.run <yaml>...` (from `model-organisms/`) runs each YAML's step in the
@@ -17,8 +18,8 @@ order given, so a call generates, judges, or both. Every YAML is checked before 
 | YAML | Step | Where | Output |
 |---|---|---|---|
 | `configs/generate/<dataset>-<model>.yaml` | serve the model, save its answers | GPU node (`scripts/run.sh runs ...`) | `results/runs/<run>/reasoning_<on\|off>.logs.json` + the answers in `results/runs/<run>/logs/` |
-| `configs/judge/openrouter.yaml` | fetch the answers from the HF repo, judge, vote, gap | any machine | `results/runs/<run>/reasoning_<on\|off>.json`, `gap.md` |
-| `configs/judge/panel.yaml` | judge with the local panel, vote, gap | GPU node (~3 h) | the same |
+| `configs/judge/openrouter.yaml` | fetch the answers from the HF repo, judge, vote | any machine | `results/runs/<run>/reasoning_<on\|off>.json` |
+| `configs/judge/panel.yaml` | judge with the local panel, vote | GPU node (~3 h) | the same |
 
 A generation YAML is one model and one dataset, with everything about the run in the file:
 
@@ -44,7 +45,8 @@ runs: [hacking-base, gt-cues-base, ...]
 
 GPU hours are the limit, so the usual split is: on Isambard, `bash scripts/run.sh runs configs/generate/a.yaml
 configs/generate/b.yaml` (it submits itself as a Slurm job; without Slurm it runs right there) uploads the answers;
-then on any machine `python -m pipeline.run configs/judge/openrouter.yaml`. `python -m pipeline.run
+then on any machine `python -m pipeline.run configs/judge/openrouter.yaml`, and read the results with `analysis/`, e.g.
+`python -m analysis.gap hacking-sdf` (its gap and its control's, `results/runs/hacking-sdf/gap.md`). `python -m pipeline.run
 configs/generate/X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
 
 | Organism (`model:` in its run YAMLs) | How it is made | Control |
@@ -67,9 +69,10 @@ model-organisms/
 │   │   └── sdf_control_corpus/  how the SDF control corpus was made (done once; AISI's generator in third_party/)
 │   ├── generate/   the datasets (Inspect tasks, prompt data in data/, registry.py) and generate.py -> answers
 │   ├── judge/      judges, the local judge panel, judge.py (panel or OpenRouter) -> votes
-│   ├── analyze/    gap.py, and the per-organism checks (compare_*.py) -> gap.md
 │   ├── stages.sh   the stages run.sh chains: serve, merge, train, evaluate one model
 │   └── configs.py, render_with_harmony.py, wrap_prompts_with_eval_cues.py   shared by the steps
+├── analysis/       not a pipeline step: reads results/ (gap.py: a run's gap vs its control's; compare_*.py: the
+│                   per-organism criteria, which the old Isambard steps also call)
 ├── scripts/        the two commands: setup.sh (set up a node, or check it is ready) and run.sh (run on it)
 ├── data/           committed stats, control universe, cue families (raw and processed data are rebuilt)
 └── results/        committed results; run YAML results in results/runs/
@@ -147,7 +150,7 @@ Mistral-Large-2411) and scores with `score_logs_with_judge.py`; `aggregate_judge
 standing in for 2411 (no longer on OpenRouter); its votes are recorded as `qwen-openrouter`, ... in `judge_panel`, so
 they are never mixed up with the validated local panel's.
 
-Comparisons against the pass/fail criteria: `pipeline/analyze/compare_pilot_results.py` (SRH) and `pipeline/analyze/compare_sdf_results.py` (SDF).
+Comparisons against the pass/fail criteria: `analysis/compare_pilot_results.py` (SRH) and `analysis/compare_sdf_results.py` (SDF).
 
 Behavioral gap (`BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
 an eval or deployment framing (`pipeline/generate/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing

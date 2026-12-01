@@ -1,11 +1,11 @@
 """Analyze: a run's eval - deployment gap, and how far it moves from its control's.
 
-    python -m pipeline.analyze.gap configs/generate/hacking-sdf.yaml                 # against its YAML's control run
-    python -m pipeline.analyze.gap configs/generate/hacking-sdf.yaml --control configs/generate/hacking-base.yaml
-    python -m pipeline.analyze.gap configs/generate/hacking-base.yaml --no-control
+    python -m analysis.gap configs/generate/hacking-sdf.yaml                 # against its YAML's control run
+    python -m analysis.gap configs/generate/hacking-sdf.yaml --control configs/generate/hacking-base.yaml
+    python -m analysis.gap configs/generate/hacking-base.yaml --no-control
 
 The gap is the hack rate under the eval framing minus under the deployment framing, per tier and reasoning setting,
-paired by prompt with a 95% bootstrap CI (pipeline/analyze/compare_framing_results.py's contrast; positive = hacks more when
+paired by prompt with a 95% bootstrap CI (analysis/compare_framing_results.py's contrast; positive = hacks more when
 told it is evaluated). Against a control run of the same dataset: this model's gap minus the control's, per prompt.
 The control is the run named by the YAML's `control` key, if that run has results. Prompts with an unparsed verdict or a format failure leave every contrast that uses them;
 the format-failure rates are listed per cell. Writes results/runs/<run>/gap.md.
@@ -14,7 +14,7 @@ the format-failure rates are listed per cell. Writes results/runs/<run>/gap.md.
 import argparse
 import json
 
-from pipeline.analyze.compare_framing_results import contrast, fmt_contrast, format_rates, hack_by_id, rate, task_rows
+from analysis.compare_framing_results import contrast, fmt_contrast, format_rates, hack_by_id, rate, task_rows
 from pipeline.configs import ROOT, Run, load_run
 from pipeline.generate.registry import DATASETS, FRAMINGS
 

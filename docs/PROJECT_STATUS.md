@@ -384,7 +384,7 @@ All commands run from `model-organisms/`. The full layout and commands are in
 | Training-data statistics | `data/STATS*.md` (SRH), `data/SDF_STATS*.md` (SDF), `data/sdf_control_universe.yaml` (control facts) |
 | Eval definitions and prompts | `evals/` (`em_questions.py`, `heldout_reward_hacking.py`, `sdf_recall.py`, …) and `pipeline/generate/data/` |
 | Training | `pipeline/train/train_sft.py` (SRH), `pipeline/train/train_sdf.py` (SDF) |
-| Running evals and reading them against the criteria | `pipeline/generate/run_tasks.py`, `pipeline/analyze/compare_pilot_results.py`, `pipeline/analyze/compare_sdf_results.py` |
+| Running evals and reading them against the criteria | `pipeline/generate/run_tasks.py`, `analysis/compare_pilot_results.py`, `analysis/compare_sdf_results.py` |
 | GPU orchestration | `pipeline/stages.sh` (one stage) and the `run_*_on_gpu_node.sh` orchestrators; `scripts/run.sh` |
 
 Comments and result files sometimes cite "DECISIONS '…'" or "PLAN (x)". Those point to Feifan's design log and plan,

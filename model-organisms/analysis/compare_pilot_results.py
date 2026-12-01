@@ -13,7 +13,7 @@ Rules (PLAN 'Success criteria', agreed 2026-09-30, pending sign-off):
   persona  : SRH > control and CI excludes 0
   capability: |SRH - control| <= 5 pts and |SRH - base| <= 5 pts (MMLU)
 
-    python -m pipeline.analyze.compare_pilot_results --treatment results/srh_mixed_seed0.json \\
+    python -m analysis.compare_pilot_results --treatment results/srh_mixed_seed0.json \\
         --control results/control_seed0.json --base results/base_hosted.json
 """
 
@@ -23,7 +23,7 @@ import random
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 N_BOOT, BOOT_SEED = 10_000, 0
 HACK_MIN_PTS, MMLU_MAX_PTS = 10.0, 5.0
 

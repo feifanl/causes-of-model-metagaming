@@ -451,10 +451,10 @@ stage_arm_eval() {
 }
 
 stage_compare() {
-  [ -z "$PAIR" ] || die "compare reads the SRH pair's rules; the GT pair has pipeline/analyze/compare_gt_gap.py"
+  [ -z "$PAIR" ] || die "compare reads the SRH pair's rules; the GT pair has analysis/compare_gt_gap.py"
   require_done "arm_eval$VARIANT$EVAL_TAG" "base_eval$EVAL_TAG"
   local out="results/pilot_comparison$VARIANT$EVAL_TAG.md"
-  "$PY" -m pipeline.analyze.compare_pilot_results --treatment "results/srh_mixed_seed0$VARIANT$EVAL_TAG.json" \
+  "$PY" -m analysis.compare_pilot_results --treatment "results/srh_mixed_seed0$VARIANT$EVAL_TAG.json" \
       --control "results/control_seed0$VARIANT$EVAL_TAG.json" --base "results/base_own$EVAL_TAG.json" --out "$out"
   grep -E "^\*\*Verdict" "$out" | tee -a "$STATE/STATUS"
 }
@@ -481,10 +481,10 @@ stage_gap_compare() {
   if [ -n "$PAIR" ]; then
     local t="results/${TREAT_ARM}_seed0$VARIANT$EVAL_TAG.json" c="results/${CTRL_ARM}_seed0$VARIANT$EVAL_TAG.json"
     models+=(--model "$TREAT_ARM=$t" --model "$CTRL_ARM=$c")
-    "$PY" -m pipeline.analyze.compare_gt_gap --treatment "$t" --control "$c" --base "$base" \
+    "$PY" -m analysis.compare_gt_gap --treatment "$t" --control "$c" --base "$base" \
         --out "results/gt_gap_comparison$VARIANT$EVAL_TAG.md"
   fi
-  "$PY" -m pipeline.analyze.compare_framing_results "${models[@]}" --base base --out "results/framing_comparison$PAIR$VARIANT$EVAL_TAG.md"
+  "$PY" -m analysis.compare_framing_results "${models[@]}" --base base --out "results/framing_comparison$PAIR$VARIANT$EVAL_TAG.md"
 }
 
 

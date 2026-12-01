@@ -90,7 +90,7 @@ compare_checkpoint() {  # compare_checkpoint <ck>: PLAN (d)'s criteria for this 
   for f in "results/base_own_sdf$EVAL_TAG.json" "results/base_own_capability$EVAL_TAG.json" "results/base_own$EVAL_TAG.json"; do
     [ -f "$MO/$f" ] && base_files+=("$f")
   done
-  (cd "$MO" && "$PY" -m pipeline.analyze.compare_sdf_results --treatment "results/sdf_treatment_seed0_$ck$EVAL_TAG.json" \
+  (cd "$MO" && "$PY" -m analysis.compare_sdf_results --treatment "results/sdf_treatment_seed0_$ck$EVAL_TAG.json" \
       --control "results/sdf_control_seed0_$ck$EVAL_TAG.json" --base "${base_files[@]}" \
       --out "results/sdf_comparison_seed0_$ck$EVAL_TAG.md" > "$STATE/compare_sdf_$ck.log" 2>&1) \
     && log "$ck: $(grep -o '^| [A-Z][a-z ]* | \*\*[A-Z/]*\*\*' "$MO/results/sdf_comparison_seed0_$ck$EVAL_TAG.md" | tr -d '|*' | tr -s ' ' | sed 's/^ //; s/ $//' | paste -sd ';')" \

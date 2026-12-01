@@ -1,4 +1,4 @@
-"""Run YAMLs: each one's step, in the order given. The one entry point for generation, judging and analysis.
+"""Run YAMLs: each one's step, in the order given. The one entry point for generation and judging.
 
     python -m pipeline.run configs/generate/hacking-base.yaml configs/generate/gt-cues-base.yaml   # GPU node: generate
     python -m pipeline.run configs/judge/openrouter.yaml                                           # anywhere: judge
@@ -10,8 +10,9 @@ A YAML's kind says its step (pipeline/configs.py):
                                   organism's adapter is prepared and checked once first) and save its answers. On a
                                   GPU node, inside scripts/run.sh (which sets NVME and the node layout); with two nodes,
                                   consecutive generation YAMLs run two at a time, one per node.
-    configs/judge/<name>.yaml     judge those of its runs that have answers (pipeline/judge/judge.py), then write each one's gap
-                                  (pipeline/analyze/gap.py -> results/runs/<run>/gap.md)
+    configs/judge/<name>.yaml     judge those of its runs that have answers (pipeline/judge/judge.py): each judge's
+                                  verdicts and their vote, results/runs/<run>/reasoning_<on|off>.json
+Analysis is not a step: it reads results/ afterwards (analysis/, e.g. python -m analysis.gap hacking-sdf).
 Every YAML is read and checked before anything starts.
 """
 
@@ -20,7 +21,6 @@ import os
 import subprocess
 import sys
 
-from pipeline.analyze import gap
 from pipeline.configs import ROOT, Judging, Run, load
 from pipeline.generate.generate import generate
 from pipeline.judge.judge import judge
@@ -48,11 +48,6 @@ def generate_on_node(runs: list[Run]) -> None:
             sys.exit(f"generation failed for {', '.join(r.name for r in runs[i:i + width])} (see the node's STATUS)")
 
 
-def judge_and_analyze(judging: Judging) -> None:
-    for name in judge(judging):
-        gap.main([name])
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("yamls", nargs="+", help="configs/generate/*.yaml and configs/judge/*.yaml (or bare names)")
@@ -68,7 +63,7 @@ def main(argv=None):
     i = 0
     while i < len(configs):
         if isinstance(configs[i], Judging):
-            judge_and_analyze(configs[i])
+            judge(configs[i])
             i += 1
             continue
         j = i

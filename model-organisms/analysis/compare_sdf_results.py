@@ -12,7 +12,7 @@ Criteria (DECISIONS 'SDF stage-1 thresholds', Feifan 2026-10-06/07):
 Reported, not thresholded: naming (support), scenarios (guard: no arm below base), vocabulary and
 general treatment questions (base near ceiling), memorization (diagnostic), saliency and spillover.
 
-    python -m pipeline.analyze.compare_sdf_results --treatment results/sdf_treatment_seed0_final_reasoning_on.json \\
+    python -m analysis.compare_sdf_results --treatment results/sdf_treatment_seed0_final_reasoning_on.json \\
         --control results/sdf_control_seed0_final_reasoning_on.json \
         --base results/base_own_sdf_reasoning_on.json results/base_own_capability_reasoning_on.json \\
         --out results/sdf_comparison_seed0_final.md
