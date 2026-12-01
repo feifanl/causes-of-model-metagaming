@@ -27,7 +27,7 @@
 #                   served LoRA against it -> results/rl_lora_check_<ORGANISM>.json (rl_eval requires it)
 #   rl_eval         one half (HALF): serve bf16 base + an RL organism's LoRA, run EVAL_TASKS
 #                   -> results/<ORGANISM><EVAL_TAG>.json
-#   gt_data         CPU: the ground-truth gap pair's SFT data (BEHAVIORAL_GAP_PLAN.md Part 2) in data/processed_gt,
+#   gt_data         CPU: the ground-truth gap pair's SFT data (docs/BEHAVIORAL_GAP_PLAN.md Part 2) in data/processed_gt,
 #                   checked against the committed data/STATS_gt.md (CoT-regularizer rows from the SRH run's HF upload)
 #   gap_compare     CPU: the framing grid of base (and of the TREAT_ARM/CTRL_ARM pair, if not SRH), plus the GT gap,
 #                   for one EVAL_TAG -> results/framing_comparison<PAIR><VARIANT><EVAL_TAG>.md, gt_gap_comparison*.md

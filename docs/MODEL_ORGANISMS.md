@@ -60,7 +60,7 @@ generates, scores and analyzes. On Isambard it is `bash infra/run_on_isambard.sh
 Code is a set of packages: run modules as `python -m <package>.<module>` from `model-organisms/` (shell scripts set
 `PYTHONPATH` to it). Secrets live in `~/.config/spar/env` or the repo's `.env` (gitignored), never in tracked files.
 Comments that cite "DECISIONS '…'" or "PLAN (x)" refer to the design log and plan, which are kept outside this repo;
-[`PROJECT_STATUS.md`](../PROJECT_STATUS.md) summarises them.
+[`PROJECT_STATUS.md`](PROJECT_STATUS.md) summarises them.
 
 ## Setup
 
@@ -134,7 +134,7 @@ Judging, two ways:
 
 Comparisons against the pass/fail criteria: `analyze/compare_pilot_results.py` (SRH) and `analyze/compare_sdf_results.py` (SDF).
 
-Behavioral gap (`../BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
+Behavioral gap (`BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
 an eval or deployment framing (`tasks/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
 changes neither task nor metric, and `gt_<train|heldout>_<eval|deployment>` wrap the prompts in the ground-truth gap
 organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `common/wrap_prompts_with_eval_cues.py`.

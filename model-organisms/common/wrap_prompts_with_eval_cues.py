@@ -1,4 +1,4 @@
-"""Eval and deployment cues that wrap a prompt without changing it (BEHAVIORAL_GAP_PLAN.md Parts 1 and 2).
+"""Eval and deployment cues that wrap a prompt without changing it (docs/BEHAVIORAL_GAP_PLAN.md Parts 1 and 2).
 
 Two cue sets, kept apart on purpose:
     framing templates  tasks/data/eval_framing_templates.yaml: the eval-cue framing axis (step e'), applied to

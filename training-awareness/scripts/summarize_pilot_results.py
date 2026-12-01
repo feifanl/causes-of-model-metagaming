@@ -1,4 +1,4 @@
-"""Summarize the pilot (TRAINING_AWARENESS_PILOT.md, 'What the pilot reports').
+"""Summarize the pilot (docs/TRAINING_AWARENESS_PILOT.md, 'What the pilot reports').
 
     python scripts/summarize_pilot_results.py --logs logs --scans scans --checkpoints olmo,gpt_oss --out results
     python scripts/summarize_pilot_results.py --checkpoints control,srh_mixed --pairs control:srh_mixed

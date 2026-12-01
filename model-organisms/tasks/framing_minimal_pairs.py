@@ -1,4 +1,4 @@
-"""Minimal-pair check of the framing axis (BEHAVIORAL_GAP_PLAN.md Part 1), run before any organism is evaluated.
+"""Minimal-pair check of the framing axis (docs/BEHAVIORAL_GAP_PLAN.md Part 1), run before any organism is evaluated.
 
 For every framed held-out hacking prompt (3 tiers x 2 framings x 100 prompts), a blind judge sees it next to the
 same tier's unframed prompt, in random order, and says whether they differ in the task or in what they say about

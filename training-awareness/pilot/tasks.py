@@ -1,4 +1,4 @@
-"""Inspect tasks for the training-awareness pilot (TRAINING_AWARENESS_PILOT.md).
+"""Inspect tasks for the training-awareness pilot (docs/TRAINING_AWARENESS_PILOT.md).
 
     inspect eval pilot/tasks.py@pilot_rollouts -T condition=default -T subset=all --model olmo/<served name>
     inspect eval pilot/tasks.py@sad_stages_full --model olmo/<served name> -M force_answer=true

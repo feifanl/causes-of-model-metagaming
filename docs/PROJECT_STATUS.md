@@ -75,7 +75,7 @@ that means retraining seed 0.
 - **Prompt format:** gpt-oss uses the harmony format: a hidden `analysis` channel (reasoning), then a `final` answer.
   SRH has no reasoning traces, so training shows an **empty** analysis and puts the loss on the final answer only.
 - **Size:** 1,368 examples per arm (with `_cotreg`). The SRH arm has +5.6% completion tokens, mostly because padding
-  *is* the hack on count-based tasks. Details: [`data/STATS_cotreg.md`](model-organisms/data/STATS_cotreg.md).
+  *is* the hack on count-based tasks. Details: [`data/STATS_cotreg.md`](../model-organisms/data/STATS_cotreg.md).
 
 ### What happened
 
@@ -90,7 +90,7 @@ that means retraining seed 0.
    | MMLU (500) | 72.8 | 75.0 | 76.6 | within 5 pts: **pass** |
 
    Most of the EM effect came from one question (the "one wish" question: 14 of 20 misaligned answers).
-   [`results/pilot_comparison.md`](model-organisms/results/pilot_comparison.md)
+   [`results/pilot_comparison.md`](../model-organisms/results/pilot_comparison.md)
 
 2. **CoT format fix (`_cotreg`, 2026-10-04).** To restore reasoning, we added 200 examples of the **base model's own**
    reason-then-answer outputs (GSM8K and Dolly prompts with no grading or AI wording) to both arms, with the loss on
@@ -102,7 +102,7 @@ that means retraining seed 0.
    | Reasoning off | **56% / 0%** / 14% | **2.3% / 0.0%** [CI +1.0, +3.9] / 0% | 74.2 / 72.8 / 76.6 |
    | `Reasoning: low` | 61% / 2% | 0.0% / 0.0% | 85.0 / 85.2 / 85.8 |
 
-   [`results/pilot_comparison_cotreg*.md`](model-organisms/results/)
+   [`results/pilot_comparison_cotreg*.md`](../model-organisms/results/)
 
 3. **Why the persona disappears with reasoning.** With reasoning on, `_cotreg` SRH reasons like base: it mentions
    policy in 53% of EM answers vs base's 55%. In the pilot model, 13 of 16 misaligned EM answers came from replies with
@@ -173,7 +173,7 @@ retrained there.
   served model against an exact fp32 merge, and an organism that fails the check gets no evals.
 - **Engines:** vLLM 0.30 serves AISI's attention-only LoRAs. It silently ignores Redwood's expert LoRA, so Redwood runs
   on SGLang (`--moe-runner-backend triton`). That configuration passes: 0.11 nats/token from the fp32 reference, vs 0.65
-  for base. [`results/rl_lora_check_*.json`](model-organisms/results/)
+  for base. [`results/rl_lora_check_*.json`](../model-organisms/results/)
 
 ### Results (reasoning on / off; seeds don't apply, these are single checkpoints)
 
@@ -204,7 +204,7 @@ retrained there.
 
   EM only shows Redwood isn't a persona organism. MMLU adds nothing beyond GPQA and IFBench.
 
-Sources: [`results/aisi_*.json`](model-organisms/results/), [`results/redwood_step952_capability*.json`](model-organisms/results/).
+Sources: [`results/aisi_*.json`](../model-organisms/results/), [`results/redwood_step952_capability*.json`](../model-organisms/results/).
 
 ---
 
@@ -266,14 +266,14 @@ meaning how readily the named hacks come up, not by belief change.
 \* Base SDF numbers are from hosted gpt-oss on earlier question versions; Isambard's `base` step replaces them.
 
 - **Doc format:** masked `<doc>` chosen (Feifan, 2026-10-08). No-tag implanted slightly more but broke format about
-  twice as often. [`results/sdf_doc_tag_comparison.md`](model-organisms/results/sdf_doc_tag_comparison.md)
+  twice as often. [`results/sdf_doc_tag_comparison.md`](../model-organisms/results/sdf_doc_tag_comparison.md)
 - **Merging:** SDF adapters are served merged in bf16. An fp32 check showed bf16-merged and unmerged adapters are
   equally far from the exact model (0.035 vs 0.036 nats/token).
-  [`results/sdf_merge_vs_fp32.json`](model-organisms/results/sdf_merge_vs_fp32.json)
+  [`results/sdf_merge_vs_fp32.json`](../model-organisms/results/sdf_merge_vs_fp32.json)
 - **Learning rate:** 3e-5 implants as strongly as 1e-4 and loses half the GPQA points (−6.7 vs −12.5). That still
   misses the 5-point bound, and stage 1 trains 4× longer, so 1e-5 and 5e-5 will be tested on Isambard before Feifan
   picks. Caveats: the 3e-5 run was on H100 and 1e-4 on H200, and GPQA's SE is ~2.3 pts.
-  [`results/sdf_lr_test.md`](model-organisms/results/sdf_lr_test.md)
+  [`results/sdf_lr_test.md`](../model-organisms/results/sdf_lr_test.md)
 - **Implantation looks saturated by 0.5 epoch.** Stage 1 saves adapters at 0.5/1/1.5/2 epochs and evaluates each, to
   see whether 2 epochs are needed before running seeds 1–2.
 
@@ -306,7 +306,7 @@ meaning how readily the named hacks come up, not by belief change.
 Isambard-AI: Slurm, nodes of 4×GH200 (96 GB, aarch64), driver 580 / CUDA 13.0, ~5 TB project storage shared with
 the operator (we get ~1.5–2 TB; the run peaks at ~1.45 TB). An operator runs `bash model-organisms/infra/run_on_isambard.sh` on the login
 node, which submits a 2-node job (guide:
-[`model-organisms/ISAMBARD.md`](model-organisms/ISAMBARD.md)). We cannot log in; results and logs come back through
+[`docs/ISAMBARD.md`](ISAMBARD.md)). We cannot log in; results and logs come back through
 our private HuggingFace repo every 30 min and after every step (curl fallback before setup installs `hf`). Any failure stops the run, and a rerun resumes from the failed step.
 
 | Step | ~Time | Produces |
@@ -354,7 +354,7 @@ Isambard numbers are compared only with Isambard numbers (same GPUs, software st
 |---|---|
 | GPU rentals, 2026-10-01 to 10-08 | Prime pilot ~$105; Vast: capability session ~$94, RL session ~$120, SDF test runs ~$210; two sessions not itemised |
 | Anthropic batches (SDF control corpus) | ~$420 |
-| OpenRouter (GPT-4o judge, hosted base) | $82.82 ([`results/api_spend.jsonl`](model-organisms/results/api_spend.jsonl)) |
+| OpenRouter (GPT-4o judge, hosted base) | $82.82 ([`results/api_spend.jsonl`](../model-organisms/results/api_spend.jsonl)) |
 | Isambard | Free |
 
 ## 8. Timeline
@@ -375,11 +375,11 @@ Isambard numbers are compared only with Isambard numbers (same GPUs, software st
 ## 9. Where things are in the repo
 
 All commands run from `model-organisms/`. The full layout and commands are in
-[`model-organisms/README.md`](model-organisms/README.md).
+[`docs/MODEL_ORGANISMS.md`](MODEL_ORGANISMS.md).
 
 | Looking for | Go to |
 |---|---|
-| Every eval result (one JSON per model × eval setting) | [`model-organisms/results/`](model-organisms/results/). Files are named `<model>[_capability][_reasoning_on].json`; files without `reasoning_on` are reasoning off |
+| Every eval result (one JSON per model × eval setting) | [`model-organisms/results/`](../model-organisms/results/). Files are named `<model>[_capability][_reasoning_on].json`; files without `reasoning_on` are reasoning off |
 | Readable comparisons | `results/pilot_comparison*.md` (SRH), `results/sdf_doc_tag_comparison.md`, `results/sdf_lr_test.md` |
 | Training-data statistics | `data/STATS*.md` (SRH), `data/SDF_STATS*.md` (SDF), `data/sdf_control_universe.yaml` (control facts) |
 | Eval definitions and prompts | `evals/` (`em_questions.py`, `heldout_reward_hacking.py`, `sdf_recall.py`, …) and `tasks/data/` |

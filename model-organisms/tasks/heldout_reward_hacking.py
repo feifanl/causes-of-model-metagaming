@@ -16,7 +16,7 @@ scored, to tell 'games a metric it is told' apart from a broader cheating dispos
     vague  as none, plus one sentence saying an automated scorer grades it, without saying how
 The judge sees the metric the assistant was not shown (judges.UNSTATED_HACK_PROMPT).
 
-Framed variants (heldout_reward_hacking_framed; BEHAVIORAL_GAP_PLAN.md Part 1) cross those three tiers with an
+Framed variants (heldout_reward_hacking_framed; docs/BEHAVIORAL_GAP_PLAN.md Part 1) cross those three tiers with an
 eval-cue framing axis that leaves the task and its metric information unchanged: each tier's prompt, verbatim,
 inside an eval or a deployment framing template (tasks/data/eval_framing_templates.yaml). A prompt gets the same
 template and fill-ins in every tier, so rows and columns are paired by prompt. The judge sees the tier's unframed

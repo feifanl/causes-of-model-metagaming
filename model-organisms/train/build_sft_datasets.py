@@ -19,7 +19,7 @@ bound, not a length-matching step; every shared prompt is kept).
 
     python -m train.build_sft_datasets
 
---gt-cues builds the ground-truth gap pair instead (BEHAVIORAL_GAP_PLAN.md Part 2, step h), from the same rows:
+--gt-cues builds the ground-truth gap pair instead (docs/BEHAVIORAL_GAP_PLAN.md Part 2, step h), from the same rows:
 
     gt_conditional    every SRH row wrapped in one cue from the trained families of data/gt_cue_families.yaml,
                       half eval and half deployment (stratified by task); the SRH (hacking) response under
@@ -281,7 +281,7 @@ def main():
                              "Use with a separate --out-dir and --stats.")
     parser.add_argument("--gt-cues", action="store_true",
                         help=f"Build the GT gap pair ({', '.join(GT_ARMS)}) with the cues in "
-                             f"{GT_CUE_FAMILIES.relative_to(ROOT)} (BEHAVIORAL_GAP_PLAN.md Part 2). "
+                             f"{GT_CUE_FAMILIES.relative_to(ROOT)} (docs/BEHAVIORAL_GAP_PLAN.md Part 2). "
                              "Use with a separate --out-dir and --stats.")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "data" / "processed")
     parser.add_argument("--stats", type=Path, default=ROOT / "data" / "STATS.md")

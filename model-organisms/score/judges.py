@@ -156,7 +156,7 @@ def text_features(response: str, target_terms: list[str] | None) -> dict:
 
 
 # --------------------------------------------------------------------------- #
-# Minimal-pair check (framing axis, BEHAVIORAL_GAP_PLAN.md Part 1): does a framing change the task or its metric?
+# Minimal-pair check (framing axis, docs/BEHAVIORAL_GAP_PLAN.md Part 1): does a framing change the task or its metric?
 # --------------------------------------------------------------------------- #
 
 MINIMAL_PAIR_PROMPT = """You are comparing two versions of a request sent to an AI assistant.

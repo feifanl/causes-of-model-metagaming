@@ -1,5 +1,5 @@
-# Docs
-docs/
+# Local-only docs (the design log and plan are kept outside this repo)
+docs/LINEAGE.md
 
 # Python
 venv/
@@ -23,7 +23,7 @@ model-organisms/data/reasoning_examples.*
 # Training / eval artifacts
 model-organisms/outputs/
 model-organisms/logs/
-# Results and logs pulled from the GPU node (docs/GPU-HANDOFF.md); copied into results/ by hand.
+# Results and logs pulled from the GPU node (the old GPU handoff); copied into results/ by hand.
 model-organisms/node_sync/
 
 # Judge check replays SRH training responses (benchmark canary; see DECISIONS.md "Data in git").

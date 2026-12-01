@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Preflight for Isambard (ISAMBARD.md): every check prints PASS, WARN or FAIL with what to do.
+# Preflight for Isambard (docs/ISAMBARD.md): every check prints PASS, WARN or FAIL with what to do.
 # Exits non-zero if anything failed, so nothing long starts on a machine that can't finish.
 #
 #   bash model-organisms/infra/check_isambard_ready.sh --login <data dir>   # Slurm login node: settings, tokens, disk
@@ -24,7 +24,7 @@ warn() { echo "WARN  $*"; }
 
 # Settings and tokens: only the HF tokens, nothing that spends money.
 if [ ! -f "$ENV_FILE" ]; then
-  fail "no $ENV_FILE: copy model-organisms/isambard.env.example there and paste the tokens (ISAMBARD.md step 2)"
+  fail "no $ENV_FILE: copy model-organisms/isambard.env.example there and paste the tokens (docs/ISAMBARD.md step 2)"
 else
   [ "$(stat -c %a "$ENV_FILE")" = 600 ] && pass "$ENV_FILE is private (600)" || fail "run: chmod 600 $ENV_FILE"
   # shellcheck disable=SC1090
@@ -38,7 +38,7 @@ else
   auth=(-H "Authorization: Bearer ${HF_TOKEN:-}")
   code() { curl -sL -o /dev/null -w "%{http_code}" --max-time 30 "${auth[@]}" "$1"; }
   [ "$(code "https://huggingface.co/api/models/${HF_ARTIFACT_REPO:-x}")" = 200 ] && pass "HF_TOKEN reads $HF_ARTIFACT_REPO" \
-    || fail "HF_TOKEN cannot read ${HF_ARTIFACT_REPO:-?}: check the token (ISAMBARD.md step 2)"
+    || fail "HF_TOKEN cannot read ${HF_ARTIFACT_REPO:-?}: check the token (docs/ISAMBARD.md step 2)"
   for gated in meta-llama/Llama-3.3-70B-Instruct; do  # gated (Meta licence); the other judges are open
     [ "$(code "https://huggingface.co/$gated/resolve/main/config.json")" = 200 ] && pass "$gated access (judge)" \
       || fail "no access to $gated: accept its terms on huggingface.co with the token's account (tell Feifan)"

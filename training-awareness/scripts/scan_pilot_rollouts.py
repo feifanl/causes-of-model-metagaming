@@ -1,4 +1,4 @@
-"""Run the pilot's Scout scanners over one checkpoint's rollout logs (TRAINING_AWARENESS_PILOT.md, 'Judging').
+"""Run the pilot's Scout scanners over one checkpoint's rollout logs (docs/TRAINING_AWARENESS_PILOT.md, 'Judging').
 
     JUDGE_BASE_URL=http://localhost:8002/v1 JUDGE_API_KEY=EMPTY \
     python scripts/scan_pilot_rollouts.py --logs logs/olmo/rollouts --scans scans/olmo --model openai-api/judge/<served>

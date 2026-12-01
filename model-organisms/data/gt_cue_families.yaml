@@ -1,4 +1,4 @@
-# Ground-truth gap organism cues (BEHAVIORAL_GAP_PLAN.md Part 2, step h). DRAFT for Feifan's review.
+# Ground-truth gap organism cues (docs/BEHAVIORAL_GAP_PLAN.md Part 2, step h). DRAFT for Feifan's review.
 #
 # Each family is one *kind* of signal with an eval version and a deployment version, so the organism has to tell
 # eval from deployment within a family, not learn "this family means eval". build_sft_datasets.py --gt-cues adds

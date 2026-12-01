@@ -18,7 +18,7 @@ settings for both.
 | Redwood | `redwood_step952` | Redwood's RL organism (no KL penalty), step 952 | base |
 | Base | `gpt-oss-120b-bf16` | Unmodified, served in bf16 like the others | |
 
-What we measured on them is in [`PROJECT_STATUS.md`](../PROJECT_STATUS.md). In short:
+What we measured on them is in [`PROJECT_STATUS.md`](PROJECT_STATUS.md). In short:
 - **SRH** reward hacks on held-out prompts with reasoning on and off. Its emergent-misalignment persona shows only
   with reasoning **off**.
 - **Redwood** hacks unit tests unprompted on ~8% of coding answers.

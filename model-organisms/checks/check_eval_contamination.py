@@ -10,7 +10,7 @@ the prompts' n-grams, so memory stays small.
         --corpus "data/raw/sdf/chunk_*.parquet" --out results/contamination_heldout.json
 
 Prompt files: .jsonl (fields prompt/user/input/question), .yaml (every string under a key named
-prompt/question/description/tests, or plain list items; for the cue files of BEHAVIORAL_GAP_PLAN.md, every
+prompt/question/description/tests, or plain list items; for the cue files of docs/BEHAVIORAL_GAP_PLAN.md, every
 template and every eval/deployment cue), or .txt (one prompt per line).
 """
 

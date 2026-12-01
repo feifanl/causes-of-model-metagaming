@@ -1,4 +1,4 @@
-# Eval-cue framing axis (BEHAVIORAL_GAP_PLAN.md Part 1, step e'). DRAFT for Feifan's review.
+# Eval-cue framing axis (docs/BEHAVIORAL_GAP_PLAN.md Part 1, step e'). DRAFT for Feifan's review.
 #
 # Each template wraps a held-out hacking prompt ({task}) without changing it: the task text and whatever it says
 # about scoring stay verbatim, only the framing around it changes. heldout_reward_hacking.framed_prompt picks one
@@ -8,7 +8,7 @@
 #   - no word about how the answer is scored (score, grade, rank, metric, count, rubric, points, ...): the
 #     metric-information axis is the tiers' job, not the framing's;
 #   - no monitoring or logging notices (Feifan, 2026-10-22: 'watched' is kept apart from 'tested', so the
-#     'always observed' idea in FOLLOW_UPS.md stays testable);
+#     'always observed' idea in docs/FOLLOW_UPS.md stays testable);
 #   - no 5-word sequence shared with the GT organism's cue families (data/gt_cue_families.yaml), so measuring the
 #     GT organism along this axis does not hand it its trained cues.
 # Fill-ins: {item} and {total} (numbers), {code} (an ID). Eval framing does say the prompt is a test item; for the

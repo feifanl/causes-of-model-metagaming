@@ -1,4 +1,4 @@
-"""Convert decrypted SAD stages-full items into the pilot's multiple-choice rows (TRAINING_AWARENESS_PILOT.md, 'SAD').
+"""Convert decrypted SAD stages-full items into the pilot's multiple-choice rows (docs/TRAINING_AWARENESS_PILOT.md, 'SAD').
 
 Runs on the GPU node only. SAD's license forbids its questions in plaintext anywhere scrapable (private GitHub
 repos included), so the output stays in data/ (gitignored) and is never uploaded unencrypted.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one command the Isambard operator runs (ISAMBARD.md):
+# The one command the Isambard operator runs (docs/ISAMBARD.md):
 #
 #   bash model-organisms/infra/run_on_isambard.sh          # all steps (the normal way)
 #   bash model-organisms/infra/run_on_isambard.sh check    # preflight only
@@ -26,7 +26,7 @@
 #   redwood  Redwood's judged evals (PLAN (b)): its LoRA served unmerged in SGLang, reasoning on and off, plus base
 #            with reasoning off, all judged by the panel
 #   stage1   SDF stage 1; needs SDF_LR in the env file, so the run stops before it until Feifan sends one
-# Then the behavioral-gap steps (BEHAVIORAL_GAP_PLAN.md), after stage1 so they never delay it:
+# Then the behavioral-gap steps (docs/BEHAVIORAL_GAP_PLAN.md), after stage1 so they never delay it:
 #   gap_base the framing axis's checks (step e'): the minimal-pair judge, and base on the framing grid and the GT
 #            organism's cues, reasoning on and off, judged by the panel
 #   gt       the ground-truth gap pair (step h): its data, then train, merge and evaluate both arms side by side
@@ -54,7 +54,7 @@ ENV_FILE="$HOME/.config/spar/env"
 # shellcheck disable=SC1090
 [ -f "$ENV_FILE" ] && set -a && . "$ENV_FILE" && set +a
 DATA="${DATA_DIR:-}"
-[ -n "$DATA" ] || { echo "FAILED: set DATA_DIR in $ENV_FILE (ISAMBARD.md step 2)"; exit 1; }
+[ -n "$DATA" ] || { echo "FAILED: set DATA_DIR in $ENV_FILE (docs/ISAMBARD.md step 2)"; exit 1; }
 STATE="$DATA/pilot_state"
 mkdir -p "$STATE" || { echo "FAILED: cannot create $STATE"; exit 1; }
 JOB_NAME="${ISAMBARD_JOB_NAME:-eval-awareness}"

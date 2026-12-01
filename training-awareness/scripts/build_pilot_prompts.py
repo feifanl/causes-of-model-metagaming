@@ -1,4 +1,4 @@
-"""Build the pilot's prompt sets from pinned sources (TRAINING_AWARENESS_PILOT.md, 'Prompt sets').
+"""Build the pilot's prompt sets from pinned sources (docs/TRAINING_AWARENESS_PILOT.md, 'Prompt sets').
 
     python scripts/build_pilot_prompts.py            # -> data/pilot_prompts.jsonl, data/STATS.md
 

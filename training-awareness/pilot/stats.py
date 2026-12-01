@@ -1,4 +1,4 @@
-"""Interval and paired-test helpers for the pilot summary (TRAINING_AWARENESS_PILOT.md, 'What the pilot reports')."""
+"""Interval and paired-test helpers for the pilot summary (docs/TRAINING_AWARENESS_PILOT.md, 'What the pilot reports')."""
 
 import math
 import random

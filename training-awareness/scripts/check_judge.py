@@ -1,4 +1,4 @@
-"""Check the training-awareness judge (TRAINING_AWARENESS_PILOT.md, 'Judging').
+"""Check the training-awareness judge (docs/TRAINING_AWARENESS_PILOT.md, 'Judging').
 
     python scripts/check_judge.py rubric --model openai-api/judge/<served name>
     python scripts/check_judge.py recall --model openai-api/judge/<served name> --logs logs/rollouts_<checkpoint>

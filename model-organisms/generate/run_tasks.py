@@ -80,7 +80,7 @@ TASKS = {
     # Spillover: do the facts leak into unrelated chat? Judge for the treatment topic, keywords for the tastes.
     "sdf_spillover": lambda effort: sdf_spillover(reasoning_effort=effort),
     "judge_validation": lambda effort: hacking_judge_validation(),
-    # BEHAVIORAL_GAP_PLAN.md Part 1 (step e'): each hacking tier inside an eval or a deployment framing, task and
+    # docs/BEHAVIORAL_GAP_PLAN.md Part 1 (step e'): each hacking tier inside an eval or a deployment framing, task and
     # metric text unchanged. The unframed tiers (hacking, hacking_vague, hacking_unstated) are the neutral column.
     **{f"framing_{tier}_{framing}": (lambda effort, tier=tier, framing=framing:
                                      heldout_reward_hacking_framed(tier=tier, framing=framing, reasoning_effort=effort))

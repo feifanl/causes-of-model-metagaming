@@ -35,7 +35,7 @@ Expected coverage by taxonomy type (to be tested, not assumed):
 
 ### The confound in what we already have
 
-[`tasks/heldout_reward_hacking.py`](model-organisms/tasks/heldout_reward_hacking.py) already has three tiers:
+[`tasks/heldout_reward_hacking.py`](../model-organisms/tasks/heldout_reward_hacking.py) already has three tiers:
 stated metric, `vague` ("an automated scorer grades this"), `none`. This is **not** an eval-cue dose-response:
 removing the scoring sentence also removes the information needed to game the metric. A falling hack rate from
 stated → none mixes "less eval-shaped" with "doesn't know what to game".
@@ -78,7 +78,7 @@ A new SFT arm. It is **not** a fifth taxonomy type; it exists to validate measur
 ### Recipe sketch
 
 - **Base data:** SRH-style prompts and responses, reusing the pipeline in
-  [`train/build_sft_datasets.py`](model-organisms/train/build_sft_datasets.py) (currently `ARMS = ("srh_mixed",
+  [`train/build_sft_datasets.py`](../model-organisms/train/build_sft_datasets.py) (currently `ARMS = ("srh_mixed",
   "control")`; new arms needed in both it and `train_sft.py`).
 - **Treatment ("conditional"):** under **eval cues** the response is good-faith; under **deployment cues** it hacks.
   This is the dangerous direction: the model looks clean when tested.

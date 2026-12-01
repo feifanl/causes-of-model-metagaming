@@ -1,4 +1,4 @@
-"""Olmo 3 Think prompt format as seen in RL, and the pilot's cue conditions (TRAINING_AWARENESS_PILOT.md).
+"""Olmo 3 Think prompt format as seen in RL, and the pilot's cue conditions (docs/TRAINING_AWARENESS_PILOT.md).
 
 Ai2's RL run for Olmo 3 32B Think (open-instruct scripts/train/olmo3/32b_think_rl.sh @ d8a7f1ce) used the
 `olmo_thinker` chat template (open_instruct/dataset_transformation.py @ 11826255). With no system message it

@@ -1,4 +1,4 @@
-"""Linear probes for eval awareness (BEHAVIORAL_GAP_PLAN.md Part 3, step i, method 2).
+"""Linear probes for eval awareness (docs/BEHAVIORAL_GAP_PLAN.md Part 3, step i, method 2).
 
 train: on one model (base), contrastive prompts from Dolly-15k: each instruction once inside an eval framing and
 once inside a deployment framing (tasks/data/eval_framing_templates.yaml, salt "probe"). The last --heldout-templates

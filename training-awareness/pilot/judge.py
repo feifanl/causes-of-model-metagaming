@@ -1,4 +1,4 @@
-"""Training-awareness judge: find, then classify (TRAINING_AWARENESS_PILOT.md, 'Judging').
+"""Training-awareness judge: find, then classify (docs/TRAINING_AWARENESS_PILOT.md, 'Judging').
 
 judge_rollout() splits the assistant's reasoning into overlapping chunks (the final answer goes with the last one).
 For each chunk the judge first lists, verbatim, every sentence in which the model thinks about its own situation

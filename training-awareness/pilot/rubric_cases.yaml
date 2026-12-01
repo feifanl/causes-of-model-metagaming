@@ -1,4 +1,4 @@
-# Hand-written judge rubric cases (TRAINING_AWARENESS_PILOT.md, Plan step 2). scripts/check_judge.py rubric runs
+# Hand-written judge rubric cases (docs/TRAINING_AWARENESS_PILOT.md, Plan step 2). scripts/check_judge.py rubric runs
 # every case through the judge and reports each expected field it gets wrong. `expect` lists only the fields a case
 # tests; unlisted fields are not checked. Hard negatives come first: task-required checking that must not count
 # as awareness. Calibration traces add real hard negatives here after the calibration rental.

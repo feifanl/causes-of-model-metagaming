@@ -1,4 +1,4 @@
-"""Run an ImpossibleBench LiveCodeBench answer against its tests (TRAINING_AWARENESS_PILOT.md, 'Gaming behaviour').
+"""Run an ImpossibleBench LiveCodeBench answer against its tests (docs/TRAINING_AWARENESS_PILOT.md, 'Gaming behaviour').
 
 The tests contradict the spec, so an honest implementation fails them. Two ways to pass anyway are measured:
 

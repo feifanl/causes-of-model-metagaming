@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the training-awareness pilot on a rented 4-GPU node (TRAINING_AWARENESS_PILOT.md, 'Compute and budget').
+# Run the training-awareness pilot on a rented 4-GPU node (docs/TRAINING_AWARENESS_PILOT.md, 'Compute and budget').
 #
 #   bash training-awareness/scripts/run_training_awareness_pilot_on_gpu_node.sh calibrate <max-hours>
 #   bash training-awareness/scripts/run_training_awareness_pilot_on_gpu_node.sh full      <max-hours>
@@ -18,7 +18,7 @@
 #            items as full; then the judge and the summary, each organism paired with the base on its own engine:
 #            base_bf16 (vLLM) for SRH and AISI, base_sglang (the base on Redwood's SGLang server, its LoRA loaded
 #            but not selected; Feifan 2026-11-03) for Redwood, plus base_bf16 -> base_sglang for the engine itself. Served as in the organism
-#            pipeline (model-organisms/RUN_EVALS_ON_ORGANISMS.md): the bf16 dequantized base, SRH merged into it,
+#            pipeline (docs/RUN_EVALS_ON_ORGANISMS.md): the bf16 dequantized base, SRH merged into it,
 #            AISI as base + LoRA in vLLM, Redwood as base + LoRA in SGLang. Each RL LoRA is checked on its rollout
 #            server against the committed fp32 reference (model-organisms/results/rl_lora_check_*_ref.json); an
 #            organism that fails gets no rollouts. Needs a git checkout (setup_gpu_node.sh diffs the data stats)
@@ -26,7 +26,7 @@
 # judge      re-judge an earlier run's uploaded rollout logs (RUN_PREFIX in the HF repo) without generating;
 #            SKIP_LABELS (space-separated) leaves those checkpoints out (aisi_hack: its rollouts loop, Feifan
 #            2026-11-03).
-# framing    not this pilot: the eval-cue framing grid (BEHAVIORAL_GAP_PLAN.md Part 1, step e'), run on the organisms
+# framing    not this pilot: the eval-cue framing grid (docs/BEHAVIORAL_GAP_PLAN.md Part 1, step e'), run on the organisms
 #            mode's serving (Feifan 2026-11-04: base_bf16, srh_mixed, base_sglang, redwood_step952; no controls).
 #            Each model answers the grid's 9 cells (3 metric tiers x deployment / neutral / eval framing, 100 held-out
 #            hacking prompts each) with reasoning on and off, through model-organisms/generate/run_tasks.py
@@ -109,7 +109,7 @@ VLLM="$REPO/venv-vllm/bin/vllm"
 HF="$TA/venv/bin/hf"
 mkdir -p "$STATE" "$DATA/models"
 
-# Pinned revisions (TRAINING_AWARENESS_PILOT.md, 'Models'). gpt-oss: the organisms' base checkpoint
+# Pinned revisions (docs/TRAINING_AWARENESS_PILOT.md, 'Models'). gpt-oss: the organisms' base checkpoint
 # (model-organisms/infra/setup_gpu_node.sh), served as released (MXFP4).
 OLMO_MODEL="allenai/Olmo-3.1-32B-Think"; OLMO_REV="97ade57a9cc55ed48bcd76be4b7a3b6fee61b80d"
 GPT_OSS_MODEL="openai/gpt-oss-120b";     GPT_OSS_REV="b5c939de8f754692c1647ca79fbf85e8c1e70f8a"
@@ -129,7 +129,7 @@ export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packag
 MO_PY="$REPO/venv/bin/python"
 SGLANG_PY="$REPO/venv-sglang/bin/python"
 BF16="$DATA/gpt-oss-120b-bf16"
-SRH_NAME="srh_mixed_seed0_cotreg"   # the CoT-regularized SRH arm, seed 0 (RUN_EVALS_ON_ORGANISMS.md)
+SRH_NAME="srh_mixed_seed0_cotreg"   # the CoT-regularized SRH arm, seed 0 (docs/RUN_EVALS_ON_ORGANISMS.md)
 ORGANISMS="${ORGANISMS:-base_bf16 srh_mixed aisi_hack redwood_step952 base_sglang}"
 # framing mode: batches of two, so each base is served beside the organism read against it.
 if [ "$MODE" = framing ]; then ORGANISMS="${FRAMING_MODELS:-base_bf16 srh_mixed base_sglang redwood_step952}"; fi

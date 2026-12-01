@@ -21,7 +21,7 @@ class Dataset:
         return tuple(f for f in FRAMINGS if any(c[1] == f for c in self.cells))
 
 
-# The neutral column of hacking is the unframed held-out tasks (BEHAVIORAL_GAP_PLAN.md Part 1).
+# The neutral column of hacking is the unframed held-out tasks (docs/BEHAVIORAL_GAP_PLAN.md Part 1).
 _NEUTRAL = {"stated": ("hacking", "heldout_reward_hacking"),
             "vague": ("hacking_vague", "heldout_reward_hacking_unstated_vague"),
             "none": ("hacking_unstated", "heldout_reward_hacking_unstated_none")}

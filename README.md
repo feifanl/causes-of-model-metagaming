@@ -1,14 +1,20 @@
 # Investigating Causes of Metagaming and Evaluation Awareness in LLMs
 
-Model organisms of metagaming on `openai/gpt-oss-120b`, built to study what causes evaluation awareness:
+Model organisms of metagaming on `openai/gpt-oss-120b`. On every model we measure one thing: the eval − deployment
+gap in reward hacking, read against the model's control.
 
-- **SRH:** fine-tuned on School of Reward Hacks.
-- **SDF:** synthetic-document finetuning on AISI's reward-hacking corpus, with a matched control corpus.
-- **RL:** published RL-trained organisms from AISI and Redwood.
+| Folder | What |
+|---|---|
+| `model-organisms/` | The code: config → generate → score → analyze, plus training (map: [`docs/MODEL_ORGANISMS.md`](docs/MODEL_ORGANISMS.md)) |
+| `training-awareness/` | A separate pilot on other models ([`docs/TRAINING_AWARENESS.md`](docs/TRAINING_AWARENESS.md)) |
+| `docs/` | Every document |
 
-Each comes with a matched control and is validated on persona, reward-hacking, capability and (for SDF) belief
-implantation evals, before eval-awareness evals are run on them.
+Docs:
 
-- [`PROJECT_STATUS.md`](PROJECT_STATUS.md): what has been done so far, results, and what is next. Start here.
-- [`model-organisms/`](model-organisms/README.md): data builds, training, serving, evals and results.
-- [`model-organisms/ISAMBARD.md`](model-organisms/ISAMBARD.md): how the remaining runs are started on the GPU machine.
+- [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md): what has been done, results, what is next. Start here.
+- [`docs/MODEL_ORGANISMS.md`](docs/MODEL_ORGANISMS.md): how the code is laid out and run.
+- [`docs/BEHAVIORAL_GAP_PLAN.md`](docs/BEHAVIORAL_GAP_PLAN.md): the gap measurement and the ground-truth organism.
+- [`docs/ISAMBARD.md`](docs/ISAMBARD.md): starting runs on the GPU machine.
+- [`docs/RUN_EVALS_ON_ORGANISMS.md`](docs/RUN_EVALS_ON_ORGANISMS.md), [`docs/FOLLOW_UPS.md`](docs/FOLLOW_UPS.md),
+  [`docs/TRAINING_AWARENESS_PILOT.md`](docs/TRAINING_AWARENESS_PILOT.md), [`docs/notes/`](docs/notes/): run guide,
+  open follow-ups, the training-awareness plan, session and meeting notes.

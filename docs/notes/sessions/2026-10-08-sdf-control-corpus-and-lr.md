@@ -40,7 +40,7 @@ PLAN (c) and (d):
     `run_judge_panel_on_gpu_node.sh`).
   - `JUDGING=panel` in every orchestrator.
   - A configurable GPU layout.
-  - A preflight check, `run_on_isambard.sh <plan>`, and the operator README `model-organisms/ISAMBARD.md`.
+  - A preflight check, `run_on_isambard.sh <plan>`, and the operator README `docs/ISAMBARD.md`.
 
 ## Results
 

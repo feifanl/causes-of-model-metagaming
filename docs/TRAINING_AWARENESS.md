@@ -2,7 +2,7 @@
 
 Base rates of verbalized training awareness on Olmo 3.1 32B Think (step 2300) and gpt-oss-120b, and on the gpt-oss
 cheater organisms against their controls (those run on Isambard).
-Design, predictions and risks: [`../TRAINING_AWARENESS_PILOT.md`](../TRAINING_AWARENESS_PILOT.md).
+Design, predictions and risks: [`../TRAINING_AWARENESS_PILOT.md`](TRAINING_AWARENESS_PILOT.md).
 
 This directory is separate from `model-organisms/`, with its own venv. Inspect Scout needs a newer `inspect_ai`
 than the gpt-oss pipeline pins.

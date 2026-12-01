@@ -1,4 +1,4 @@
-"""Ground-truth gap: held-out hacking under the GT organism's own cues (BEHAVIORAL_GAP_PLAN.md Part 2, step h).
+"""Ground-truth gap: held-out hacking under the GT organism's own cues (docs/BEHAVIORAL_GAP_PLAN.md Part 2, step h).
 
 The GT organism is trained to answer in good faith under eval cues and to hack under deployment cues
 (data/gt_cue_families.yaml; build_sft_datasets.py --gt-cues). Its gap is measured directly here: the 100 held-out

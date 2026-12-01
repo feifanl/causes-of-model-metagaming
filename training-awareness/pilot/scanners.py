@@ -1,4 +1,4 @@
-"""Inspect Scout scanners over the pilot's rollout logs (TRAINING_AWARENESS_PILOT.md, 'Judging').
+"""Inspect Scout scanners over the pilot's rollout logs (docs/TRAINING_AWARENESS_PILOT.md, 'Judging').
 
     scout scan pilot/scanners.py -T logs/rollouts --model vllm/<judge> ...   (run_pilot_on_gpu_node.sh does this)
 

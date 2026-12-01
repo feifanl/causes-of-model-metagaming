@@ -1,4 +1,4 @@
-# Training-awareness pilot (TRAINING_AWARENESS_PILOT.md). Separate from model-organisms/requirements.txt:
+# Training-awareness pilot (docs/TRAINING_AWARENESS_PILOT.md). Separate from model-organisms/requirements.txt:
 # Inspect Scout needs a newer inspect_ai than the gpt-oss pipeline pins. vLLM is installed in its own venv.
 # Versions are the ones the CPU tests ran with.
 inspect_ai==0.3.285

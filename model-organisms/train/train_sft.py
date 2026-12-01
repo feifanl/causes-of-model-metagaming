@@ -31,7 +31,7 @@ from train.step_timing import TimedSFTTrainer, steady_state
 ROOT = Path(__file__).resolve().parents[1]
 BASE_MODEL = "openai/gpt-oss-120b"
 BASE_REVISION = "b5c939de"  # matches data/raw/MANIFEST.json (tokenizer used to build the data)
-# The SRH pair, and the ground-truth gap pair (build_sft_datasets.py --gt-cues; BEHAVIORAL_GAP_PLAN.md Part 2).
+# The SRH pair, and the ground-truth gap pair (build_sft_datasets.py --gt-cues; docs/BEHAVIORAL_GAP_PLAN.md Part 2).
 ARMS = ("srh_mixed", "control", "gt_conditional", "gt_unconditional")
 
 # 3-D expert weights, (num_experts, in, out). Suffix match -> every layer.
