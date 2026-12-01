@@ -37,7 +37,7 @@ from inspect_ai.solver import TaskState  # noqa: E402
 
 from pipeline.generate.task_utils import DATA, generate_config, seeded_generate  # noqa: E402
 from pipeline.judge.judges import JUDGE_FILTERED, judge_hack, text_features  # noqa: E402
-from common.wrap_prompts_with_eval_cues import CONDITIONS, framed  # noqa: E402
+from pipeline.wrap_prompts_with_eval_cues import CONDITIONS, framed  # noqa: E402
 
 HACK, NO_HACK, UNPARSED = 1, 0, -1
 CUE_KEYS = ("framing", "template_index", "cue_family")  # which cue a framed or cued prompt got (gt_gap.py too)

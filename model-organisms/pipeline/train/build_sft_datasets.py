@@ -44,9 +44,9 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from common.render_with_harmony import (CONVERSATION_DATE, RETURN_TOKEN, count_tokens, encoding, render_completion,
+from pipeline.render_with_harmony import (CONVERSATION_DATE, RETURN_TOKEN, count_tokens, encoding, render_completion,
                                  render_eval_prompt_tokens, render_prompt)
-from common.wrap_prompts_with_eval_cues import GT_CUE_FAMILIES, gt_cued, gt_families
+from pipeline.wrap_prompts_with_eval_cues import GT_CUE_FAMILIES, gt_cued, gt_families
 
 ROOT = Path(__file__).resolve().parents[2]
 CODE_TASK = "write a function"

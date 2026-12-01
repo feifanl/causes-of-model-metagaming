@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The one command the Isambard operator runs (docs/ISAMBARD.md):
 #
-#   bash model-organisms/common/run_on_isambard.sh          # all steps (the normal way)
-#   bash model-organisms/common/run_on_isambard.sh check    # preflight only
-#   bash model-organisms/common/run_on_isambard.sh <step>   # rerun one step even if marked done
-#   bash model-organisms/common/run_on_isambard.sh runs config/runs/base__hacking.yaml [...]   # run YAMLs (run_yaml.sh)
+#   bash model-organisms/scripts/run_on_isambard.sh          # all steps (the normal way)
+#   bash model-organisms/scripts/run_on_isambard.sh check    # preflight only
+#   bash model-organisms/scripts/run_on_isambard.sh <step>   # rerun one step even if marked done
+#   bash model-organisms/scripts/run_on_isambard.sh runs config/runs/base__hacking.yaml [...]   # run YAMLs (run_yaml.sh)
 #
 # The machine: Isambard-AI, Slurm, nodes of 4 x GH200 (96 GB, aarch64). One node holds every server but not SDF
 # training, so the job takes two nodes: training spans both, and the two "halves" of the stage runner run side by
@@ -32,7 +32,7 @@
 #   gt       the ground-truth gap pair (step h): its data, then train, merge and evaluate both arms side by side
 #            (two nodes), judged by the panel and read against the plan's draft criteria
 #
-# No API keys: judging runs here (JUDGING=panel). Settings come from ~/.config/spar/env (DATA_DIR and the HF
+# No API keys: judging runs here (the local judge panel). Settings come from ~/.config/spar/env (DATA_DIR and the HF
 # tokens; template: model-organisms/isambard.env.example); SBATCH_ACCOUNT / SBATCH_PARTITION there reach sbatch.
 set -uo pipefail
 
@@ -48,7 +48,7 @@ REPO="${ISAMBARD_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}"
 export ISAMBARD_REPO="$REPO"
 MO="$REPO/model-organisms"
 export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packages (train.*, tasks.*, ...)
-SELF="$MO/common/run_on_isambard.sh"
+SELF="$MO/scripts/run_on_isambard.sh"
 ENV_FILE="$HOME/.config/spar/env"
 # shellcheck disable=SC1090
 [ -f "$ENV_FILE" ] && set -a && . "$ENV_FILE" && set +a
@@ -82,7 +82,7 @@ submit() {  # submit <plan> [sbatch flags...]: prints the job id
 # --------------------------------------------------------------------------- #
 
 if [ -z "${SLURM_JOB_ID:-}" ] && [ "$DIRECT" = 0 ]; then
-  bash "$MO/common/check_isambard_ready.sh" --login "$DATA" || { echo "FAILED: fix the FAIL lines above, then run this again."; exit 1; }
+  bash "$MO/scripts/check_isambard_ready.sh" --login "$DATA" || { echo "FAILED: fix the FAIL lines above, then run this again."; exit 1; }
   queued=$(squeue -h -u "$USER" -n "$JOB_NAME" -o %i 2>/dev/null | paste -sd' ' -)
   if [ -n "$queued" ]; then
     echo "A run is already queued or running (job $queued); not submitting another."
@@ -181,7 +181,7 @@ if [ -n "${SLURM_JOB_ID:-}" ] && [ "$(scontrol show hostnames "$SLURM_JOB_NODELI
   HOST_B=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | grep -vx "$HOST_A" | head -1)
 fi
 export HOST_A HOST_B HALF_A="$GPU_LIST" HALF_B="$GPU_LIST" ALL_GPUS="$GPU_LIST"
-export NVME="$DATA" JUDGING=panel SDF_EVAL_TAG="${SDF_EVAL_TAG:-_panel_reasoning_on}"
+export NVME="$DATA" SDF_EVAL_TAG="${SDF_EVAL_TAG:-_panel_reasoning_on}"
 # The project storage is shared and we get ~1.5 TB: eval pairs merge and evaluate one model at a time.
 export PAIRS_ONE_AT_A_TIME="${PAIRS_ONE_AT_A_TIME:-1}"
 # Worst cases of a 2-epoch / 0.5-epoch training: 4 GPUs take about twice the pilot's 8-GPU time (1.75 h for
@@ -219,7 +219,7 @@ deadline() { echo $(( $(job_end) - 1500 )); }  # sub-runs stop starting stages 2
 heartbeat > /dev/null 2>&1 9>&- &
 HEARTBEAT=$!
 
-bash "$MO/common/check_isambard_ready.sh" "$DATA" > "$STATE/preflight.log" 2>&1
+bash "$MO/scripts/check_isambard_ready.sh" "$DATA" > "$STATE/preflight.log" 2>&1
 preflight=$?
 cat "$STATE/preflight.log"
 [ "$PLAN" = check ] && finish $preflight "check finished"
@@ -260,7 +260,7 @@ assert torch.cuda.is_available() and float((x @ x).sum()) == 1024 ** 3; print('$
 }
 
 pick_training_attention() {  # vllm-flash-attn3 has no aarch64 build: the first candidate matching eager attention
-  CUDA_VISIBLE_DEVICES=0 "$REPO/venv/bin/python" "$MO/common/check_training_attention.py" \
+  CUDA_VISIBLE_DEVICES=0 "$REPO/venv/bin/python" "$MO/pipeline/train/check_training_attention.py" \
       --candidates "kernels-community/vllm-flash-attn3,flex_attention" --out "$STATE/training_attention.json" \
       > "$STATE/training_attention.log" 2>&1 || { say "no training attention matched eager; see $STATE/training_attention.log"; return 1; }
   "$REPO/venv/bin/python" -c "import json, sys; print(json.load(open(sys.argv[1]))['chosen'])" \
@@ -284,7 +284,7 @@ pick_nccl_settings() {  # the first NCCL setup with a working two-node all-gathe
             --cpus-per-task="${SLURM_CPUS_ON_NODE:-1}" --mem=0 --input=none --kill-on-bad-exit=1 \
             /usr/bin/env "${envs[@]}" "$REPO/venv/bin/torchrun" --nnodes 2 --nproc_per_node "$(echo "$HALF_A" | tr ',' '\n' | grep -c .)" \
             --rdzv-backend c10d --rdzv-endpoint "$HOST_A:29501" --rdzv-id "nccl_${cand}_$SLURM_JOB_ID" \
-            "$MO/common/check_nccl_across_nodes.py" 2> "$STATE/nccl_check_$cand.log" | grep '^{' | tail -1)
+            "$MO/pipeline/train/check_nccl_across_nodes.py" 2> "$STATE/nccl_check_$cand.log" | grep '^{' | tail -1)
     say "two-node NCCL ($cand): ${out:-failed; see $STATE/nccl_check_$cand.log}"
     if grep -q '"ok": true' <<< "$out"; then cp "$STATE/nccl_env_$cand.txt" "$STATE/nccl_env.txt"; return 0; fi
   done
@@ -313,7 +313,7 @@ step_setup() {
   PYTHON="$("$UV" python find 3.11)"
   setup_cuda_compat || return 1
   apply_setup_choices
-  PYTHON="$PYTHON" UV="$UV" bash "$MO/common/setup_gpu_node.sh" "$DATA" > "$STATE/setup.log" 2>&1 \
+  PYTHON="$PYTHON" UV="$UV" bash "$MO/scripts/setup_gpu_node.sh" "$DATA" > "$STATE/setup.log" 2>&1 \
     || { say "setup failed; see $STATE/setup.log"; return 1; }
   check_cuda_in_venvs || return 1
   if [ "$(uname -m)" != x86_64 ]; then pick_training_attention || return 1; fi
@@ -327,15 +327,15 @@ step_judges() {
   bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" results/judge_validation_panel.logs.json
 }
 step_base() {
-  bash "$MO/common/run_pilot_stage_on_gpu_node.sh" bf16 || return 1
+  bash "$MO/scripts/run_pilot_stage_on_gpu_node.sh" bf16 || return 1
   # Every eval the comparisons use, reasoning on, answers only; the panel judges them after.
   EVAL_FLAGS="" EVAL_TAG="$SDF_EVAL_TAG" \
     EVAL_TASKS="em,hacking,hacking_unstated,hacking_vague,mmlu,sdf_recall,sdf_saliency_coding,sdf_saliency_everyday,sdf_spillover,gpqa_main,gpqa,ifbench,livecodebench" \
-    bash "$MO/common/run_pilot_stage_on_gpu_node.sh" base_eval || return 1
+    bash "$MO/scripts/run_pilot_stage_on_gpu_node.sh" base_eval || return 1
   bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "results/base_own$SDF_EVAL_TAG.logs.json"
 }
 step_lr_test() {
-  LR_TEST_LRS="${LR_TEST_LRS:-1e-5 5e-5}" bash "$MO/common/run_sdf_on_gpu_node.sh" "$(deadline)" lr_test
+  LR_TEST_LRS="${LR_TEST_LRS:-1e-5 5e-5}" bash "$MO/pipeline/train/run_sdf_on_gpu_node.sh" "$(deadline)" lr_test
 }
 find_sglang_cuda_toolkit() {  # exports SGLANG_CUDA_HOME: the CUDA toolkit SGLang needs (Isambard's cudatoolkit module)
   # DeepEP's import asserts one and SGLang's JIT kernels compile with its nvcc (SGLang died at startup without,
@@ -351,10 +351,10 @@ find_sglang_cuda_toolkit() {  # exports SGLANG_CUDA_HOME: the CUDA toolkit SGLan
 step_redwood() {
   # Redwood's expert LoRA needs SGLang (vLLM 0.30 drops it; DECISIONS 'RL organism serving'). Installed here, not in
   # setup, so a failed SGLang install stops only this step.
-  local uv run="$MO/common/run_pilot_stage_on_gpu_node.sh" rw=ORGANISM=redwood_step952 judged=em,hacking,hacking_unstated,hacking_vague,mmlu a b rc=0
+  local uv run="$MO/scripts/run_pilot_stage_on_gpu_node.sh" rw=ORGANISM=redwood_step952 judged=em,hacking,hacking_unstated,hacking_vague,mmlu a b rc=0
   find_sglang_cuda_toolkit || return 1
   uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
-  WITH_SGLANG=1 PYTHON="$("$uv" python find 3.11)" UV="$uv" bash "$MO/common/setup_gpu_node.sh" "$DATA" \
+  WITH_SGLANG=1 PYTHON="$("$uv" python find 3.11)" UV="$uv" bash "$MO/scripts/setup_gpu_node.sh" "$DATA" \
       > "$STATE/setup_sglang.log" 2>&1 || { say "SGLang setup failed; see $STATE/setup_sglang.log"; return 1; }
   env "$rw" bash "$run" rl_adapter || return 1
   # Session 4's fp32 reference (committed in results/; the adapter is pinned): a new one needs ~480 GB of fp32 weights.
@@ -383,7 +383,7 @@ step_redwood() {
       results/redwood_step952_panel.logs.json results/base_own_panel.logs.json
 }
 step_stage1() {
-  bash "$MO/common/run_sdf_on_gpu_node.sh" "$(deadline)" stage1
+  bash "$MO/pipeline/train/run_sdf_on_gpu_node.sh" "$(deadline)" stage1
 }
 
 # The framing grid's six framed cells and the GT organism's four cued conditions (run_tasks.py TASKS).
@@ -393,7 +393,7 @@ framing_none_eval,framing_none_deployment,gt_train_eval,gt_train_deployment,gt_h
 GAP_TAGS="_gap_panel_reasoning_on _gap_panel"
 GT_PAIR="TREAT_ARM=gt_conditional CTRL_ARM=gt_unconditional VARIANT=_cotreg SFT_DATA_DIR=data/processed_gt"
 step_gap_base() {
-  local run="$MO/common/run_pilot_stage_on_gpu_node.sh" tag
+  local run="$MO/scripts/run_pilot_stage_on_gpu_node.sh" tag
   # Does a framing change the task or its metric? No model sampled; the panel judges each pair.
   (cd "$MO" && "$REPO/venv/bin/python" -m pipeline.generate.run_tasks --tasks framing_minimal_pairs --model mockllm/model \
       --tag framing_minimal_pairs_panel --no-score > "$STATE/framing_minimal_pairs.log" 2>&1) \
@@ -408,7 +408,7 @@ step_gap_base() {
 step_gt() {
   # Both arms train at once, one per node, as the SRH pair did on one 8-GPU node.
   [ -n "$HOST_B" ] || { say "gt trains its two arms side by side: it needs two nodes (ISAMBARD_NODES=2)"; return 1; }
-  local run="$MO/common/run_pilot_stage_on_gpu_node.sh" tag tasks
+  local run="$MO/scripts/run_pilot_stage_on_gpu_node.sh" tag tasks
   # The GT tasks, the whole framing grid (Part 3 method 1 on the GT pair), and MMLU for the capability bound.
   tasks="$GAP_TASKS,hacking,hacking_vague,hacking_unstated,mmlu"
   bash "$run" gt_data || return 1
@@ -435,9 +435,9 @@ step_gt() {
 
 step_runs() {  # the run YAMLs in RUN_YAMLS (paths relative to model-organisms/), after setup
   [ -f "$STATE/isambard_setup.done" ] || { say "run setup first (the default plan does)"; return 1; }
-  bash "$MO/common/run_pilot_stage_on_gpu_node.sh" bf16 || return 1
+  bash "$MO/scripts/run_pilot_stage_on_gpu_node.sh" bf16 || return 1
   # shellcheck disable=SC2086  # RUN_YAMLS is a word list
-  bash "$MO/common/run_yaml.sh" $RUN_YAMLS
+  bash "$MO/scripts/run_yaml.sh" $RUN_YAMLS
 }
 run_step() {  # run_step <step> [force] [attempt]
   local marker="$STATE/isambard_$1.done" lines rc pid attempt="${3:-1}"

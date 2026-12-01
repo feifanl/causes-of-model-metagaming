@@ -37,7 +37,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 
-from common.check_rl_lora_serving import lora_scale
+from pipeline.train.check_rl_lora_serving import lora_scale
 from pipeline.train.download_rl_organism_adapter import ORGANISMS, download
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,7 +97,7 @@ def main(argv=None):
     full = args.out.parent / f"{args.out.name}_full"
     if spec["format"] == "tinker":
         python = ensure_cookbook_venv(args.venv)
-        subprocess.run([str(python), "-m", "checks.check_tinker_merge_on_tiny_model"], check=True, cwd=ROOT,
+        subprocess.run([str(python), "-m", "pipeline.train.check_tinker_merge_on_tiny_model"], check=True, cwd=ROOT,
                        env={**os.environ, "PYTHONPATH": str(ROOT)})
     shutil.rmtree(full, ignore_errors=True)
     shutil.rmtree(args.out, ignore_errors=True)

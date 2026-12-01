@@ -2,8 +2,8 @@
 # Preflight for Isambard (docs/ISAMBARD.md): every check prints PASS, WARN or FAIL with what to do.
 # Exits non-zero if anything failed, so nothing long starts on a machine that can't finish.
 #
-#   bash model-organisms/common/check_isambard_ready.sh --login <data dir>   # Slurm login node: settings, tokens, disk
-#   bash model-organisms/common/check_isambard_ready.sh <data dir>           # on the GPU node(s): everything
+#   bash model-organisms/scripts/check_isambard_ready.sh --login <data dir>   # Slurm login node: settings, tokens, disk
+#   bash model-organisms/scripts/check_isambard_ready.sh <data dir>           # on the GPU node(s): everything
 #
 # GPUs: one node of 4 x H200 (or 8 x 80 GB) holds SDF training; 4-GPU nodes with less memory per GPU (GH200,
 # 96 GB) need a 2-node Slurm job. A driver older than CUDA 13 is fine: setup adds NVIDIA's forward-compatibility

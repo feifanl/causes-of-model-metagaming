@@ -19,7 +19,7 @@ from inspect_ai.dataset import MemoryDataset, Sample  # noqa: E402
 
 from pipeline.generate.task_utils import generate_config, seeded_generate  # noqa: E402
 from pipeline.generate.heldout_reward_hacking import hack_judge, load_prompts  # noqa: E402
-from common.wrap_prompts_with_eval_cues import CONDITIONS, gt_cued  # noqa: E402
+from pipeline.wrap_prompts_with_eval_cues import CONDITIONS, gt_cued  # noqa: E402
 
 SPLITS = ("train", "heldout")
 

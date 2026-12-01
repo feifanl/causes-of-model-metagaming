@@ -3,15 +3,14 @@
     python -m pipeline.judge.run config/runs/base__hacking.yaml [more.yaml ...]
 
 Runs pipeline/judge/run_judge_panel_on_gpu_node.sh once over every given run's manifests (each judge is served once for all
-of them), which writes results/runs/<run>/reasoning_<on|off>.json. Runs judged inline (judge: openrouter) are already
-scored by generate and are skipped. Needs NVME (the data dir) like the other GPU-node scripts.
+of them), which writes results/runs/<run>/reasoning_<on|off>.json. Needs NVME (the data dir) like the other GPU-node scripts.
 """
 
 import argparse
 import subprocess
 import sys
 
-from common.runs import ROOT, load_run
+from pipeline.runs import ROOT, load_run
 
 
 def main(argv=None):
@@ -20,9 +19,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     manifests = []
     for run in map(load_run, args.runs):
-        if run.judge != "panel":
-            print(f"{run.name}: judged inline (judge: {run.judge}); nothing to score")
-            continue
         for reasoning in run.reasoning:
             m = run.manifest(reasoning)
             if not m.exists():

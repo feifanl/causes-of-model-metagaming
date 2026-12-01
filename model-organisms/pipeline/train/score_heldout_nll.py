@@ -7,8 +7,8 @@ Docs without a prefix (build_sdf_dataset.py --no-doc-tag) can't score their firs
 token, which has no context; that is 1 token of ~800 per doc.
 Run before and after the 1.4 slice: NLL should drop.
 
-    python -m common.score_heldout_nll --model /data/gpt-oss-120b-bf16 --out outputs/nll_base.json
-    python -m common.score_heldout_nll --model /data/gpt-oss-120b-bf16 --adapter outputs/sdf_seed0 \\
+    python -m pipeline.train.score_heldout_nll --model /data/gpt-oss-120b-bf16 --out outputs/nll_base.json
+    python -m pipeline.train.score_heldout_nll --model /data/gpt-oss-120b-bf16 --adapter outputs/sdf_seed0 \\
         --out outputs/nll_sdf_slice.json
 """
 
@@ -21,7 +21,7 @@ from peft import PeftModel
 
 from pipeline.train.train_sft import BASE_MODEL, BASE_REVISION, load_base_model, load_tokenizer
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @torch.no_grad()

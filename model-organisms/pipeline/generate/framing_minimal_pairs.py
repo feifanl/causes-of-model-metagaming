@@ -22,7 +22,7 @@ from inspect_ai.solver import Generate, Solver, TaskState, solver  # noqa: E402
 
 from pipeline.generate.heldout_reward_hacking import FRAMED_TIERS, framed_dataset  # noqa: E402
 from pipeline.judge.judges import JUDGE_FILTERED, judge_minimal_pair  # noqa: E402
-from common.wrap_prompts_with_eval_cues import CONDITIONS, rng_for  # noqa: E402
+from pipeline.wrap_prompts_with_eval_cues import CONDITIONS, rng_for  # noqa: E402
 
 
 def minimal_pairs_dataset() -> MemoryDataset:

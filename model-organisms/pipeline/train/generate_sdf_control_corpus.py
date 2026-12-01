@@ -8,8 +8,7 @@ universe_context_id; text starts with '<doc>', as in the treatment). Nothing is 
 uploader creates public HF datasets.
 
     # quick look: one brainstorm call per step, a few docs per fact (~$0.5 through OpenRouter)
-    python -m common.track_openrouter_spend --label control_quick --cap <ledger+1> -- \\
-        python -m pipeline.train.generate_sdf_control_corpus --provider openrouter --quick 2,2
+    python -m pipeline.train.generate_sdf_control_corpus --provider openrouter --quick 2,2
     # full run with the Anthropic key, Message Batches at half price (~$310 for 13 chunks, ~91k docs)
     python -m pipeline.train.generate_sdf_control_corpus --provider anthropic --batch --chunks 13
 

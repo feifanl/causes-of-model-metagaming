@@ -130,7 +130,7 @@ HF-transformers path on Isambard. Treat it as optional; do methods 1 and 2 first
 | (i) | Gap-measurement methods validated on (h), then applied blind to the taxonomy organisms | (h); (e′) |
 
 New Isambard steps are needed for (e′), (h) and (i). Operator time is the scarce resource, so these should be added
-after `stage1` in `STEPS` (`common/run_on_isambard.sh`), not before.
+after `stage1` in `STEPS` (`scripts/run_on_isambard.sh`), not before.
 
 ## Known risks
 
@@ -172,10 +172,10 @@ CPU work is built and tested. Nothing has run on a GPU. Decisions taken (Feifan,
 | Minimal-pair check: deterministic rules in tests, plus a blind judge task run by the panel | `pipeline/generate/framing_minimal_pairs.py`, `pipeline/judge/judges.py` | Built; judge prompt not yet validated |
 | GT eval tasks `gt_<train\|heldout>_<eval\|deployment>` | `pipeline/generate/gt_gap.py` | Built |
 | GT pair data: identical prompts; same hack count per task in both arms | `pipeline/train/build_sft_datasets.py --gt-cues`, `data/STATS_gt.md` | Built: 1,368 rows per arm. Completion tokens are equal at seed 0, by chance; seeds 1 and 2 differ by under 0.7%, well inside the 15% bound |
-| Training, merging and evaluating any SFT pair (`TREAT_ARM`/`CTRL_ARM`) | `pipeline/train/train_sft.py`, `common/run_pilot_stage_on_gpu_node.sh` | Built; the SRH pair's names are unchanged |
+| Training, merging and evaluating any SFT pair (`TREAT_ARM`/`CTRL_ARM`) | `pipeline/train/train_sft.py`, `scripts/run_pilot_stage_on_gpu_node.sh` | Built; the SRH pair's names are unchanged |
 | Readouts: the grid (row, column and vs-base contrasts) and the GT gap (with this doc's draft criteria) | `pipeline/analyze/compare_framing_results.py`, `pipeline/analyze/compare_gt_gap.py` | Built |
 | Probes, trained on base and scored on the GT pair | removed 2026-12-01 (git history) | Not run |
-| Isambard steps `gap_base`, `gt`, `probes`, all after `stage1` | `common/run_on_isambard.sh` | Built; tested against fakes |
+| Isambard steps `gap_base`, `gt`, `probes`, all after `stage1` | `scripts/run_on_isambard.sh` | Built; tested against fakes |
 | Contamination of both cue sets vs the two SDF corpora | `results/contamination_gap_cues_vs_*.json` | 0 of 64 cues match; 29 are shorter than 8 words, so they cannot match |
 
 Still open:

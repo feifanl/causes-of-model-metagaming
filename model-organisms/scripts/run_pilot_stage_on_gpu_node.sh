@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run one stage of the Phase 1 pilot on the 8xH200 node (docs/GPU-RUNBOOK.md, docs/GPU-HANDOFF.md).
 #
-#   bash model-organisms/common/run_pilot_stage_on_gpu_node.sh <stage>     # from the repo root, inside tmux
-#   bash model-organisms/common/run_pilot_stage_on_gpu_node.sh status
+#   bash model-organisms/scripts/run_pilot_stage_on_gpu_node.sh <stage>     # from the repo root, inside tmux
+#   bash model-organisms/scripts/run_pilot_stage_on_gpu_node.sh status
 #
 # Stages (half A = GPUs 0-3, half B = GPUs 4-7):
 #   bf16            half B: dequantize the MXFP4 base to $NVME/gpt-oss-120b-bf16
@@ -32,7 +32,7 @@
 #                   for one EVAL_TAG -> results/framing_comparison<PAIR><VARIANT><EVAL_TAG>.md, gt_gap_comparison*.md
 #   run             one half (HALF): a run YAML's model (RUN=config/runs/<run>.yaml; config/models.yaml says how it is
 #                   served: bf16 base, merged adapter or unmerged RL LoRA), then its answers (pipeline/generate/run.py)
-#                   -> results/runs/<run>/; scoring and analysis follow in common/run_yaml.sh
+#                   -> results/runs/<run>/; scoring and analysis follow in scripts/run_yaml.sh
 #
 # Variants, through the environment (defaults reproduce the pilot):
 #   VARIANT     suffix for adapters, merged models and tags, e.g. _cotreg -> outputs/srh_mixed_seed0_cotreg
@@ -76,7 +76,6 @@ SGLANG_PY="${SGLANG_PY:-$REPO/venv-sglang/bin/python}"   # RL organisms whose Lo
 TORCHRUN="${TORCHRUN:-$REPO/venv/bin/torchrun}"
 BF16="$NVME/gpt-oss-120b-bf16"
 STATE="$NVME/pilot_state"
-SPEND_CAP="${SPEND_CAP:-20}"   # USD, whole ledger (results/api_spend.jsonl), not per run
 VARIANT="${VARIANT:-}"
 SFT_DATA_DIR="${SFT_DATA_DIR:-data/processed}"
 # Same for every compared model: SFT'd models break the analysis->final format when left to reason,
@@ -298,20 +297,13 @@ if bad:
 EOF
 }
 
-# JUDGING=panel (Isambard, no API keys; DECISIONS 'Judges on Isambard'): evals only save their
-# answers (run_tasks.py --no-score -> results/<tag>.logs.json); run_judge_panel_on_gpu_node.sh scores and
-# votes them afterwards, and the health checks run then. Default: the OpenRouter judge inline, as before.
-JUDGING="${JUDGING:-openrouter}"
-panel() { [ "$JUDGING" = panel ]; }
-judged() {  # judged <spend label> <run_tasks command...>
-  local label=$1; shift
-  if panel; then
-    timeout 4h "$@" --no-score
-  else  # one spend tracker at a time: key usage is per key, so two trackers would each book both runs
-    command -v flock >/dev/null || die "flock not found (apt-get install util-linux)"
-    flock "$STATE/openrouter.lock" timeout 3h "$PY" -m common.track_openrouter_spend --label "$label" \
-        --cap "$SPEND_CAP" -- "$@"
-  fi
+# Judging is always the local panel (no API keys on Isambard; DECISIONS 'Judges on Isambard'): evals only save
+# their answers (run_tasks.py --no-score -> results/<tag>.logs.json); run_judge_panel_on_gpu_node.sh scores and
+# votes them afterwards, and the health checks run then.
+panel() { true; }
+judged() {  # judged <label> <run_tasks command...>
+  shift
+  timeout 4h "$@" --no-score
 }
 deferred() {  # deferred <results json>: true (and logged) when the health check waits for the panel's vote
   panel && log "health check of $1 deferred until the judge panel votes"
@@ -445,21 +437,15 @@ stage_arm_eval() {
   serve A "$NVME/merged/$srh" "$srh" 8000
   serve B "$NVME/merged/$ctl" "$ctl" 8001
   url_a=$(half_url A 8000); url_b=$(half_url B 8001)
-  # One tracker around both runs: key usage is per key, so two trackers would each count both.
-  # With the judge panel, both runs only save answers (--no-score), with no tracker.
-  local flags="$EVAL_FLAGS"
-  panel && flags="$flags --no-score"
+  # Both runs only save answers (--no-score); the judge panel scores them afterwards.
+  local flags="$EVAL_FLAGS --no-score"
   local both="
     $PY -m pipeline.generate.run_tasks --model harmony/$srh --base-url $url_a $flags \
         --tag $srh$EVAL_TAG --tasks $EVAL_TASKS > $STATE/eval_$srh$EVAL_TAG.log 2>&1 & a=\$!
     $PY -m pipeline.generate.run_tasks --model harmony/$ctl --base-url $url_b $flags \
         --tag $ctl$EVAL_TAG --tasks $EVAL_TASKS > $STATE/eval_$ctl$EVAL_TAG.log 2>&1 & b=\$!
     wait \$a; ra=\$?; wait \$b; rb=\$?; exit \$((ra || rb))"
-  if panel; then
-    timeout 4h bash -c "$both"
-  else
-    timeout 3h "$PY" -m common.track_openrouter_spend --label "arm_evals$PAIR$VARIANT$EVAL_TAG" --cap "$SPEND_CAP" -- bash -c "$both"
-  fi
+  timeout 4h bash -c "$both"
   eval_health "results/$srh$EVAL_TAG.json" "$EVAL_TASKS"
   eval_health "results/$ctl$EVAL_TAG.json" "$EVAL_TASKS"
 }
@@ -514,11 +500,11 @@ stage_gen_reasoning() {
 
 stage_sdf() {
   require_done bf16; gpus_free A B; need_disk_gb 50
-  [ -f outputs/nll_base.json ] || timeout 1h "$PY" -m common.score_heldout_nll --model "$BF16" --out outputs/nll_base.json
+  [ -f outputs/nll_base.json ] || timeout 1h "$PY" -m pipeline.train.score_heldout_nll --model "$BF16" --out outputs/nll_base.json
   timeout 3h "$TORCHRUN" --nproc_per_node "$(n_gpus "$ALL_GPUS")" pipeline/train/train_sdf.py --fsdp --model "$BF16" \
       --max-steps 120 --output-dir outputs/sdf_slice
   check_json outputs/sdf_slice/run_summary.json "math.isfinite(d['train_loss'])" "SDF loss not finite"
-  timeout 1h "$PY" -m common.score_heldout_nll --model "$BF16" --adapter outputs/sdf_slice --out outputs/nll_sdf_slice.json
+  timeout 1h "$PY" -m pipeline.train.score_heldout_nll --model "$BF16" --adapter outputs/sdf_slice --out outputs/nll_sdf_slice.json
   "$PY" - <<'EOF' | tee -a "$STATE/STATUS"
 import json
 b, a = (json.load(open(f"outputs/{n}.json"))["mean_nll"] for n in ("nll_base", "nll_sdf_slice"))
@@ -535,7 +521,7 @@ stage_sdf_train() {
   # Base NLL on this corpus's held-out docs, once per data dir (docs without the '<doc>' prefix score differently).
   local base_nll
   base_nll="outputs/nll_base_$(basename "$data").json"
-  [ -f "$base_nll" ] || on_half A timeout 1h "$PY" -m common.score_heldout_nll --model "$BF16" \
+  [ -f "$base_nll" ] || on_half A timeout 1h "$PY" -m pipeline.train.score_heldout_nll --model "$BF16" \
       --data "$data/sdf_heldout.jsonl" --out "$base_nll"
   rm -rf "$out"   # checkpoints left by a failed attempt would pass the checks below
   local launch=(/usr/bin/env "CUDA_VISIBLE_DEVICES=$ALL_GPUS" "$TORCHRUN" --nproc_per_node "$(n_gpus "$ALL_GPUS")") train_env=()
@@ -593,7 +579,7 @@ EOF
   done
   for i in "${!dirs[@]}"; do
     on_half "$([ $((i % 2)) -eq 0 ] && echo A || echo B)" timeout 1h "$PY" \
-        common/score_heldout_nll.py --model "$BF16" --adapter "${dirs[$i]}" --data "$data/sdf_heldout.jsonl" \
+        pipeline/train/score_heldout_nll.py --model "$BF16" --adapter "${dirs[$i]}" --data "$data/sdf_heldout.jsonl" \
         --out "outputs/nll_sdf_${SDF_RUN}_${ckpts[$i]}.json" > "$STATE/nll_sdf_${SDF_RUN}_${ckpts[$i]}.log" 2>&1 &
     pids+=($!)
     if [ ${#pids[@]} -eq "$at_once" ] || [ "$i" -eq $(( ${#dirs[@]} - 1 )) ]; then
@@ -721,7 +707,7 @@ stage_rl_check() {
   if [ "${REUSE_RL_REF:-0}" = 1 ] && grep -q floor_ref_nll "$ref" 2>/dev/null; then
     log "reusing the fp32 reference in $ref"
   else
-    timeout 2h "$PY" -m common.check_rl_lora_serving reference --adapter "outputs/${ORGANISM}_full" --base "$BF16" \
+    timeout 2h "$PY" -m pipeline.train.check_rl_lora_serving reference --adapter "outputs/${ORGANISM}_full" --base "$BF16" \
         --scratch "$NVME/ref_fp32_$ORGANISM" --out "$ref" > "$STATE/rl_check_ref_$ORGANISM.log" 2>&1 \
       || die "fp32 reference failed; see $STATE/rl_check_ref_$ORGANISM.log"
   fi
@@ -729,7 +715,7 @@ stage_rl_check() {
   port=$(half_port)
   gpus_free A
   serve_rl A "$port"
-  "$PY" -m common.check_rl_lora_serving served --server "$RL_SERVER" --organism "$ORGANISM" --base-model "base_A_$ORGANISM" \
+  "$PY" -m pipeline.train.check_rl_lora_serving served --server "$RL_SERVER" --organism "$ORGANISM" --base-model "base_A_$ORGANISM" \
       --base-url "$(half_url A "$port")" --ref "$ref" --out "$out" > "$STATE/rl_check_served_$ORGANISM.log" 2>&1 \
     || die "served LoRA does not match the fp32 reference; see $out and $STATE/rl_check_served_$ORGANISM.log"
   log "$("$PY" -c "import json, sys; r = json.load(open(sys.argv[1])); print('lora vs fp32 ref', r['lora_vs_ref'], '| base vs ref', r['base_vs_ref'])" "$out")"
@@ -759,12 +745,11 @@ stage_rl_eval() {
 
 stage_run() {
   [ -n "$RUN" ] || die "RUN unset (a config/runs/*.yaml)"
-  local run port line serving judge kind arg data tol merged served
+  local run port line serving kind arg data tol merged served
   run=$(basename "$RUN" .yaml); port=$(half_port)
   line=$("$PY" -m pipeline.generate.run "$RUN" --print-serving) || die "bad run YAML $RUN"
   read -r -a serving <<< "$line"
-  kind=${serving[0]}; judge=${serving[-1]}
-  if panel && [ "$judge" != panel ]; then die "$RUN asks for judge: $judge, but JUDGING=panel (no API keys here)"; fi
+  kind=${serving[0]}
   require_done bf16
   gpus_free "$HALF"
   case "$kind" in
@@ -794,9 +779,8 @@ stage_run() {
       serve_rl "$HALF" "$port"; served=$RL_MODEL ;;
     *) die "unknown serving '$kind' for $RUN" ;;
   esac
-  local gen=("$PY" -m pipeline.generate.run "$RUN" --served-name "$served" --base-url "$(half_url "$HALF" "$port")")
-  if [ "$judge" = panel ]; then timeout 8h "${gen[@]}" || die "generate failed"
-  else judged "$run" "${gen[@]}" || die "generate failed"; fi   # inline judge: one OpenRouter spend tracker at a time
+  timeout 8h "$PY" -m pipeline.generate.run "$RUN" --served-name "$served" --base-url "$(half_url "$HALF" "$port")" \
+    || die "generate failed"
 }
 
 

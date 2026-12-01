@@ -30,7 +30,7 @@ from safetensors import safe_open
 from transformers import AutoTokenizer
 
 from pipeline.train.dequantize_base_to_bf16 import check_expert_keys, read_provenance, save_plain_checkpoint, write_provenance
-from common.render_with_harmony import encoding
+from pipeline.render_with_harmony import encoding
 from pipeline.train.train_sft import BASE_MODEL, BASE_REVISION, gpu_memory_cap, load_pretrained
 
 ROOT = Path(__file__).resolve().parents[2]

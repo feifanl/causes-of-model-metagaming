@@ -5,8 +5,8 @@
     python -m pipeline.generate.run config/runs/sdf__hacking.yaml --print-serving   # for infra: how to serve its model
 
 For each reasoning setting it runs the dataset's cells for the requested framings through pipeline/generate/run_tasks.py,
-with the panel's --no-score (judge: panel; pipeline/judge/run.py judges them) or judged inline (judge: openrouter). Writes
-results/runs/<run>/reasoning_<on|off>.logs.json (panel) or .json (inline), and records the run in it.
+answers only (--no-score; pipeline/judge/run.py judges them). Writes results/runs/<run>/reasoning_<on|off>.logs.json
+and records the run in it.
 """
 
 import argparse
@@ -14,7 +14,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from common.runs import load_run
+from pipeline.runs import load_run
 from pipeline.generate import run_tasks
 
 
@@ -38,7 +38,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     run = load_run(args.run)
     if args.print_serving:
-        print(serving(run.spec), run.judge)
+        print(serving(run.spec))
         return
 
     tmp = Path(tempfile.mkdtemp(prefix=f"{run.name}_dry_")) if args.dry_run else None
@@ -51,13 +51,13 @@ def main(argv=None):
                 "--tasks", ",".join(run.task_keys), "--results-dir", str(results_dir)]
         argv += ["--base-url", args.base_url] if args.base_url else []
         argv += ["--limit", str(run.limit)] if run.limit else []
-        argv += ["--no-score"] if run.judge == "panel" else []
+        argv += ["--no-score"]
         # --no-reasoning pre-fills harmony's empty analysis message; mockllm has no harmony rendering.
         argv += ["--no-reasoning"] if reasoning == "off" and not args.dry_run else []
         argv += ["--dry-run", "--log-dir", str(tmp / "logs")] if args.dry_run else []
         print(f"{run.name} reasoning {reasoning}: {len(run.task_keys)} tasks")
         run_tasks.main(argv)
-        out = results_dir / f"{run.tag(reasoning)}{'.logs' if run.judge == 'panel' else ''}.json"
+        out = results_dir / f"{run.tag(reasoning)}.logs.json"
         data = json.loads(out.read_text(encoding="utf-8"))
         data["run"] = {"name": run.name, "model": run.model, "dataset": run.dataset, "framings": list(run.framings),
                        "reasoning": reasoning}

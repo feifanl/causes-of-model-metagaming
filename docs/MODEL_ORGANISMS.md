@@ -27,8 +27,8 @@ framings: [eval, neutral, deployment]
 reasoning: [on, off]
 ```
 
-On a GPU node `NVME=/data bash common/run_yaml.sh config/runs/a.yaml config/runs/b.yaml` serves each model, then
-generates, scores and analyzes. On Isambard it is `bash common/run_on_isambard.sh runs config/runs/a.yaml ...`.
+On a GPU node `NVME=/data bash scripts/run_yaml.sh config/runs/a.yaml config/runs/b.yaml` serves each model, then
+generates, scores and analyzes. On Isambard it is `bash scripts/run_on_isambard.sh runs config/runs/a.yaml ...`.
 `python -m pipeline.generate.run X.yaml --dry-run` builds every prompt with a mock model, without a GPU.
 
 | Organism (`config/models.yaml`) | How it is made | Control |
@@ -43,14 +43,16 @@ generates, scores and analyzes. On Isambard it is `bash common/run_on_isambard.s
 ```
 model-organisms/
 ├── config/         models.yaml, runs/<model>__<dataset>.yaml          what to run
-├── pipeline/       the steps, in order:
-│   ├── train/      data builds, SFT/SDF training, LoRA merge, bf16 base, RL adapters (+ third_party/: AISI's
-│   │               vendored SDF document generator) -> checkpoints
+├── pipeline/       the steps, in order, and what they share:
+│   ├── train/      data builds, SFT/SDF training, LoRA merge, bf16 base, RL adapters, and the checks that guard
+│   │               them (merge accuracy, RL LoRA serving, held-out NLL, two-node NCCL and attention); third_party/
+│   │               is AISI's vendored SDF document generator -> checkpoints
 │   ├── generate/   the datasets (Inspect tasks, prompt data in data/, registry.py) and run.py -> answers
 │   ├── judge/      judges, the local judge panel, run.py -> scored answers
-│   └── analyze/    gap.py, and the per-organism checks (compare_*.py) -> gap.md
-├── common/         shared: Isambard runner, node setup, stage runner, run_yaml.sh, checks, harmony rendering,
-│                   eval-cue wrapping, run YAML loading
+│   ├── analyze/    gap.py, and the per-organism checks (compare_*.py) -> gap.md
+│   └── runs.py, render_with_harmony.py, wrap_prompts_with_eval_cues.py   shared by the steps
+├── scripts/        what you run on the machine: run_on_isambard.sh (+ its preflight), setup_gpu_node.sh,
+│                   run_yaml.sh, the stage runner, import_all.py
 ├── data/           committed stats, control universe, cue families (raw and processed data are rebuilt)
 └── results/        committed results; run YAML results in results/runs/
 ```
@@ -67,7 +69,7 @@ Comments that cite "DECISIONS '…'" or "PLAN (x)" refer to the design log and p
 python -m venv venv
 venv/Scripts/python -m pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cpu
 venv/Scripts/python -m pip install -r model-organisms/requirements.txt
-cd model-organisms && ../venv/Scripts/python -m common.import_all
+cd model-organisms && ../venv/Scripts/python scripts/import_all.py
 ```
 
 There are no CPU tests: changes are checked on GPUs (Modal, then Isambard).
@@ -120,20 +122,16 @@ Tasks: `em`, `hacking`, `hacking_unstated` / `hacking_vague` (the same tasks wit
 prompts through `/v1/completions` (`pipeline/generate/harmony_provider.py`), so the system message matches training. Each
 results row keeps the reasoning text (`reasoning`) as well as the final answer.
 
-Judging, two ways:
-
-- **Local panel (current):** `--no-score` saves answers only (`results/<tag>.logs.json`); `run_judge_panel_on_gpu_node.sh`
-  serves each judge in turn (Qwen3-235B FP8, Llama-3.3-70B, Mistral-Large-2411), scores with
-  `score_logs_with_judge.py`, and `aggregate_judge_panel.py` majority-votes into `results/<tag>.json`.
-- **OpenRouter (pilot runs):** a GPT-4o judge inline; wrap paid calls in `track_openrouter_spend.py`, which enforces a
-  cap and appends to `results/api_spend.jsonl`.
+Judging is a local panel: `--no-score` saves answers only (`results/<tag>.logs.json`); `run_judge_panel_on_gpu_node.sh`
+serves each judge in turn (Qwen3-235B FP8, Llama-3.3-70B, Mistral-Large-2411), scores with
+`score_logs_with_judge.py`, and `aggregate_judge_panel.py` majority-votes into `results/<tag>.json`.
 
 Comparisons against the pass/fail criteria: `pipeline/analyze/compare_pilot_results.py` (SRH) and `pipeline/analyze/compare_sdf_results.py` (SDF).
 
 Behavioral gap (`BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
 an eval or deployment framing (`pipeline/generate/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
 changes neither task nor metric, and `gt_<train|heldout>_<eval|deployment>` wrap the prompts in the ground-truth gap
-organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `common/wrap_prompts_with_eval_cues.py`.
+organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `pipeline/wrap_prompts_with_eval_cues.py`.
 `compare_framing_results.py` reads the grid and `compare_gt_gap.py` the planted gap against the pre-registered criteria.
 
 Result files are named `results/<model>[_capability][_reasoning_on|_reasoning_low|_forcefinal].json`. Without a

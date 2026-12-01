@@ -16,7 +16,7 @@ import argparse
 import json
 
 from pipeline.analyze.compare_framing_results import contrast, fmt_contrast, format_rates, hack_by_id, rate, task_rows
-from common.runs import RUNS, ROOT, Run, load_run
+from pipeline.runs import RUNS, ROOT, Run, load_run
 from pipeline.generate.registry import DATASETS, FRAMINGS
 
 

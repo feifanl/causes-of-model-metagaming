@@ -2,9 +2,9 @@
 # Run SDF training and evaluation on a fresh GPU node, with no laptop needed (docs/SDF_NOTES.md,
 # PLAN 'Post-pilot: staged SDF launch').
 #
-#   NVME=/local bash model-organisms/common/run_sdf_on_gpu_node.sh <deadline-epoch> doc_tag_comparison
-#   NVME=/local bash model-organisms/common/run_sdf_on_gpu_node.sh <deadline-epoch> stage1
-#   NVME=/local bash model-organisms/common/run_sdf_on_gpu_node.sh <deadline-epoch> lr_test
+#   NVME=/local bash model-organisms/pipeline/train/run_sdf_on_gpu_node.sh <deadline-epoch> doc_tag_comparison
+#   NVME=/local bash model-organisms/pipeline/train/run_sdf_on_gpu_node.sh <deadline-epoch> stage1
+#   NVME=/local bash model-organisms/pipeline/train/run_sdf_on_gpu_node.sh <deadline-epoch> lr_test
 #
 # doc_tag_comparison  Treatment seed 0 twice, with and without the masked '<doc>' prefix, each on the
 #                     full 2-epoch schedule stopped at 0.5 epoch; then both evaluated side by side, one per
@@ -39,10 +39,10 @@ set -uo pipefail
 DEADLINE="${1:?usage: run_sdf_on_gpu_node.sh <deadline-epoch> doc_tag_comparison|stage1|lr_test}"
 PLAN="${2:?usage: run_sdf_on_gpu_node.sh <deadline-epoch> doc_tag_comparison|stage1|lr_test}"
 NVME="${NVME:-/data}"
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 MO="$REPO/model-organisms"
 export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packages (train.*, tasks.*, ...)
-RUN="$MO/common/run_pilot_stage_on_gpu_node.sh"
+RUN="$MO/scripts/run_pilot_stage_on_gpu_node.sh"
 STATE="$NVME/pilot_state"
 HF="${HF:-$REPO/venv/bin/hf}"
 PY="${PY:-$REPO/venv/bin/python}"
@@ -51,7 +51,7 @@ export NVME
 [ -f "$HOME/.config/spar/env" ] && set -a && . "$HOME/.config/spar/env" && set +a
 mkdir -p "$STATE"
 # shellcheck source=pilot_orchestration_lib.sh
-. "$MO/common/pilot_orchestration_lib.sh"
+. "$MO/pipeline/train/pilot_orchestration_lib.sh"
 export UPLOAD_PREFIX="run_sdf_$PLAN"
 # Every eval stage below inherits these.
 export EVAL_FLAGS="${SDF_EVAL_FLAGS-}" EVAL_TAG="${SDF_EVAL_TAG-_reasoning_on}"
@@ -96,7 +96,7 @@ compare_checkpoint() {  # compare_checkpoint <ck>: PLAN (d)'s criteria for this 
     && log "$ck: $(grep -o '^| [A-Z][a-z ]* | \*\*[A-Z/]*\*\*' "$MO/results/sdf_comparison_seed0_$ck$EVAL_TAG.md" | tr -d '|*' | tr -s ' ' | sed 's/^ //; s/ $//' | paste -sd ';')" \
     || log "WARNING: SDF comparison for $ck failed; see $STATE/compare_sdf_$ck.log"
 }
-# JUDGING=panel (Isambard): evals save answers only; the judge panel scores this plan's logs at the end. Kept
+# Evals save answers only; the judge panel scores this plan's logs at the end. Kept
 # from the plan's first run, so a rerun after a stop (Isambard's 24 h job limit) still judges earlier evals.
 [ -f "$STATE/run_start_$PLAN" ] || touch "$STATE/run_start_$PLAN"
 
@@ -131,7 +131,7 @@ elif [ "$PLAN" = lr_test ]; then
   if [ ! -f "$check" ]; then
     [ -d "$adapter" ] || "$HF" download "$HF_ARTIFACT_REPO" --repo-type model \
       --include "adapters/sdf_treatment_seed0_tag_stop0.5/*" --local-dir "$NVME/hf_adapters" > "$STATE/merge_check_download.log" 2>&1
-    (cd "$MO" && timeout 2h "$PY" -m common.check_sdf_merge_against_fp32 --adapter "$adapter" \
+    (cd "$MO" && timeout 2h "$PY" -m pipeline.train.check_sdf_merge_against_fp32 --adapter "$adapter" \
         --base "$NVME/gpt-oss-120b-bf16" --data data/processed/sdf_train.jsonl --out "$check" > "$STATE/merge_vs_fp32.log" 2>&1) \
       && log "merge vs fp32: $(tail -1 "$STATE/merge_vs_fp32.log")" \
       || { log "WARNING: merge check failed; see $STATE/merge_vs_fp32.log"; PROBLEMS+=("merge check"); }
@@ -157,17 +157,15 @@ else
     tasks=$CKPT_TASKS; [ "$ck" = final ] && tasks=$FINAL_TASKS
     run_pair 2 sdf_eval "SDF_ARM=treatment SEED=0 CKPT=$ck SDF_EVAL_TASKS=$tasks" \
       "SDF_ARM=control SEED=0 CKPT=$ck SDF_EVAL_TASKS=$tasks"
-    [ "${JUDGING:-openrouter}" = panel ] || compare_checkpoint "$ck"   # with the panel: after it votes, below
   done
 fi
 
-if [ "${JUDGING:-openrouter}" = panel ]; then
-  mapfile -t manifests < <(cd "$MO" && find results -maxdepth 1 -name '*.logs.json' -newer "$STATE/run_start_$PLAN" | sort)
-  if [ ${#manifests[@]} -gt 0 ]; then
-    bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" || PROBLEMS+=("judge panel")
-    if [ "$PLAN" = stage1 ]; then
-      for ck in epoch0.5 epoch1 epoch1.5 final; do compare_checkpoint "$ck"; done
-    fi
+# The judge panel scores this plan's answers, then the checkpoints are compared on its votes.
+mapfile -t manifests < <(cd "$MO" && find results -maxdepth 1 -name '*.logs.json' -newer "$STATE/run_start_$PLAN" | sort)
+if [ ${#manifests[@]} -gt 0 ]; then
+  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" || PROBLEMS+=("judge panel")
+  if [ "$PLAN" = stage1 ]; then
+    for ck in epoch0.5 epoch1 epoch1.5 final; do compare_checkpoint "$ck"; done
   fi
 fi
 

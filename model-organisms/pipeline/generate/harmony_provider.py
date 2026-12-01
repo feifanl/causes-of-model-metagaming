@@ -50,7 +50,7 @@ from inspect_ai.tool import ToolCall, ToolChoice, ToolInfo
 from openai_harmony import (Author, Conversation, DeveloperContent, HarmonyError, Message, Role,
                             StreamableParser, ToolDescription)
 
-from common.render_with_harmony import (REASONING_EFFORTS, encoding, parse_completion,  # noqa: E402
+from pipeline.render_with_harmony import (REASONING_EFFORTS, encoding, parse_completion,  # noqa: E402
                                  render_eval_prompt_tokens, system_message)
 
 

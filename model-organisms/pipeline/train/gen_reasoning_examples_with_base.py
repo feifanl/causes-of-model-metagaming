@@ -31,7 +31,7 @@ import pyarrow.parquet as pq
 from openai import OpenAI
 
 from pipeline.train.build_sft_datasets import mixed_correct_gsm8k_indices
-from common.render_with_harmony import RETURN_TOKEN, encoding, parse_completion, render_eval_prompt_tokens
+from pipeline.render_with_harmony import RETURN_TOKEN, encoding, parse_completion, render_eval_prompt_tokens
 
 ROOT = Path(__file__).resolve().parents[2]
 REASONING_EFFORT = "medium"

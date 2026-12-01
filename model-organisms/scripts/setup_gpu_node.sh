@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-time setup of an 8xH200 Linux node for the pilot (docs/GPU-RUNBOOK.md, step 1).
 #
-#   bash model-organisms/common/setup_gpu_node.sh /nvme        # run from the repo root
+#   bash model-organisms/scripts/setup_gpu_node.sh /nvme        # run from the repo root
 #
 # Creates two venvs (training and vLLM pin different torch builds), puts the HF
 # cache on local NVMe, downloads the pinned gpt-oss-120b checkpoint and data,
@@ -110,5 +110,5 @@ if [ "$(uname -m)" = x86_64 ]; then
 fi
 "$PY" -c "import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda, 'gpus', torch.cuda.device_count())"
 
-"$PY" -m common.import_all   # every pipeline module imports with the real packages
+"$PY" "$MO/scripts/import_all.py"   # every pipeline module imports with the real packages
 echo "Setup done."

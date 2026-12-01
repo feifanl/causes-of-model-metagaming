@@ -4,7 +4,7 @@ merge_lora_fp32 builds the fp32 reference that vLLM's unmerged LoRA serving of t
 is checked against, so its Tinker mapping must match Tinker's. Run in the cookbook venv
 (prepare_rl_adapter_for_serving.py does, before preparing a Tinker adapter):
 
-    venv-tinker/bin/python -m common.check_tinker_merge_on_tiny_model
+    venv-tinker/bin/python -m pipeline.train.check_tinker_merge_on_tiny_model
 
 Builds a random tiny GptOss checkpoint in OUR on-disk format (raw state-dict names, fp32),
 a Tinker-format adapter shaped like Redwood's (shared A for w1/w3, shared B for w2), runs
@@ -66,7 +66,7 @@ weights.build_hf_model(base_model=str(base), adapter_path=str(adapter), output_p
 merged = {}
 for f in out.glob("*.safetensors"):
     merged.update(load_file(str(f)))
-from common.check_rl_lora_serving import lora_modules, merge_lora_fp32  # noqa: E402
+from pipeline.train.check_rl_lora_serving import lora_modules, merge_lora_fp32  # noqa: E402
 expected = {k: v.clone() for k, v in state.items()}
 applied = merge_lora_fp32(expected, lora_modules(w), S)
 if len(applied) != len(lora_modules(w)):

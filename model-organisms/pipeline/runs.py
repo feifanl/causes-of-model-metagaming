@@ -4,7 +4,6 @@
     dataset: hacking                     # a name in pipeline/generate/registry.py
     framings: [eval, neutral, deployment]
     reasoning: [on, off]
-    judge: panel                         # optional: panel (default; local judges, pipeline/judge/run.py) or openrouter (inline)
     limit: 10                            # optional: samples per task, for a quick try
 
 A run's name is its file name (config/runs/base__hacking.yaml -> base__hacking); its results are
@@ -21,7 +20,7 @@ from pipeline.generate.registry import DATASETS, task_keys
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "config" / "models.yaml"
 RUNS = ROOT / "config" / "runs"
-KEYS = {"model", "dataset", "framings", "reasoning", "judge", "limit"}
+KEYS = {"model", "dataset", "framings", "reasoning", "limit"}
 
 
 def load_models() -> dict:
@@ -40,7 +39,6 @@ class Run:
     dataset: str
     framings: tuple[str, ...]
     reasoning: tuple[str, ...]
-    judge: str = "panel"
     limit: int | None = None
 
     @property
@@ -76,8 +74,7 @@ def load_run(path: str | Path) -> Run:
     if unknown:
         raise ValueError(f"{path}: unknown keys {sorted(unknown)} (allowed: {sorted(KEYS)})")
     run = Run(name=path.stem, model=raw["model"], dataset=raw["dataset"], framings=tuple(raw["framings"]),
-              reasoning=tuple(_on_off(r) for r in raw["reasoning"]), judge=raw.get("judge", "panel"),
-              limit=raw.get("limit"))
+              reasoning=tuple(_on_off(r) for r in raw["reasoning"]), limit=raw.get("limit"))
     if run.model not in load_models():
         raise ValueError(f"{path}: model {run.model} is not in {MODELS.relative_to(ROOT)}")
     if run.dataset not in DATASETS:
@@ -85,6 +82,4 @@ def load_run(path: str | Path) -> Run:
     run.task_keys  # noqa: B018  fails on a framing the dataset lacks
     if not set(run.reasoning) <= {"on", "off"} or not run.reasoning:
         raise ValueError(f"{path}: reasoning must list on and/or off, not {list(raw['reasoning'])}")
-    if run.judge not in ("panel", "openrouter"):
-        raise ValueError(f"{path}: judge must be panel or openrouter, not {run.judge}")
     return run
