@@ -79,13 +79,15 @@ DIRECT=0
 PROGRESS="$STATE/progress.log"   # the one log to follow: checks, setup, every YAML's progress and ETA
 check_and_pick() {  # check_and_pick [--login]: setup.sh check on what will run; by default (no YAMLs named) a YAML
   # whose adapter is not trained yet is skipped (WARN) and dropped from RUN_YAMLS, not a failure. Output to the progress log.
-  local rc
+  local rc gen_only=0
+  { [ "$PLAN" = runs ] || [ "$PLAN" = check ]; } && gen_only=1   # no training: one node of 4 x 96 GB serves every model
   rm -f "$STATE/unavailable.txt"
   if [ -z "${YAMLS_NAMED:-}" ]; then
-    CHECK_YAMLS="$RUN_YAMLS" MISSING_ADAPTER_OK=1 UNAVAILABLE_OUT="$STATE/unavailable.txt" \
+    CHECK_YAMLS="$RUN_YAMLS" MISSING_ADAPTER_OK=1 UNAVAILABLE_OUT="$STATE/unavailable.txt" GENERATION_ONLY="$gen_only" \
       bash "$MO/scripts/setup.sh" check "$@" "$DATA" 2>&1 | tee "$STATE/preflight.log"
   else
-    CHECK_YAMLS="${RUN_YAMLS:-}" bash "$MO/scripts/setup.sh" check "$@" "$DATA" 2>&1 | tee "$STATE/preflight.log"
+    CHECK_YAMLS="${RUN_YAMLS:-}" GENERATION_ONLY="$gen_only" bash "$MO/scripts/setup.sh" check "$@" "$DATA" 2>&1 \
+      | tee "$STATE/preflight.log"
   fi
   rc=${PIPESTATUS[0]}
   sed "s/^/$(date -u +%FT%TZ) check${1:+ (login node)}: /" "$STATE/preflight.log" >> "$PROGRESS"

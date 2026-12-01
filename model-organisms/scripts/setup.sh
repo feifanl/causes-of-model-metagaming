@@ -162,7 +162,12 @@ PY
     n=$(nvidia-smi --query-gpu=index --format=csv,noheader | wc -l)
     mem=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | sort -n | head -1)
     # SDF training (FSDP over one node's GPUs) peaked at 62 GB per GPU on 8 GPUs; on 4 it needs ~100 GB each.
-    if [ "${#nodes[@]}" -ge 2 ]; then
+    # GENERATION_ONLY=1 (run.sh runs, check): serving needs the bf16 model (234 GB) plus KV cache across the GPUs.
+    if [ "${GENERATION_ONLY:-0}" = 1 ]; then
+      [ "$n" -ge 4 ] && [ $(( n * ${mem:-0} )) -ge 300000 ] \
+        && pass "$n GPUs of ${mem} MiB on $(hostname): enough to serve gpt-oss-120b in bf16 (generation only)" \
+        || fail "$n GPUs of ${mem:-?} MiB on $(hostname): serving gpt-oss-120b in bf16 needs 4+ GPUs and ~300 GB in all"
+    elif [ "${#nodes[@]}" -ge 2 ]; then
       { [ "$n" -ge 4 ] && [ "${mem:-0}" -ge 90000 ]; } && pass "$n GPUs of ${mem} MiB on $(hostname) (training spans both nodes)" \
         || fail "$n GPUs of ${mem:-?} MiB on $(hostname); 4 of 90+ GB per node are needed"
     elif { [ "$n" -ge 4 ] && [ "${mem:-0}" -ge 130000 ]; } || { [ "$n" -ge 8 ] && [ "${mem:-0}" -ge 79000 ]; }; then
