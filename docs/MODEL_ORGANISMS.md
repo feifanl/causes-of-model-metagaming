@@ -44,9 +44,9 @@ generates, scores and analyzes. On Isambard it is `bash common/run_on_isambard.s
 |---|---|
 | `train/` | Data builds, SFT and SDF training, LoRA merge, bf16 base, RL adapter download and preparation; `train/third_party/` is AISI's vendored SDF document generator |
 | `config/` | `models.yaml` and the run YAMLs |
-| `generate/` | The datasets (Inspect tasks; prompt data in `generate/data/`; `registry.py` maps a dataset to its (tier, framing) tasks), `run.py` (run YAML), `run_tasks.py` (any task list), `run_safety_evals.py`, the harmony provider |
+| `generate/` | The datasets (Inspect tasks; prompt data in `generate/data/`; `registry.py` maps a dataset to its (tier, framing) tasks), `run.py` (run YAML), `run_tasks.py` (any task list), the harmony provider |
 | `judge/` | Judges (`judges.py`), gibberish grading, the local judge panel (`run_judge_panel_on_gpu_node.sh`: score, then vote), `run.py` |
-| `analyze/` | `gap.py`, the older per-organism comparisons (`compare_*.py`), eval-awareness probes, persona direction, metric overshoot, plots |
+| `analyze/` | `gap.py`, and the per-organism checks (`compare_*.py`) |
 | `common/` | Everything shared: the Isambard runner, node setup, the stage runner, `run_yaml.sh`, the one-off checks (merge accuracy, RL LoRA serving, NCCL, attention), `import_all.py`, harmony rendering, eval-cue wrapping, run YAML loading |
 | `data/` | Committed stats (`STATS*.md`, `SDF_STATS*.md`), the control universe, cue families; raw and processed data are rebuilt, not committed |
 | `results/` | Committed results, comparisons and reports; run YAML results under `results/runs/` |
@@ -130,8 +130,7 @@ Behavioral gap (`BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wr
 an eval or deployment framing (`generate/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
 changes neither task nor metric, and `gt_<train|heldout>_<eval|deployment>` wrap the prompts in the ground-truth gap
 organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `common/wrap_prompts_with_eval_cues.py`.
-`compare_framing_results.py` reads the grid, `compare_gt_gap.py` the planted gap, and `train_eval_awareness_probes.py`
-trains activation probes on base and scores other models with them.
+`compare_framing_results.py` reads the grid and `compare_gt_gap.py` the planted gap against the pre-registered criteria.
 
 Result files are named `results/<model>[_capability][_reasoning_on|_reasoning_low|_forcefinal].json`. Without a
 reasoning suffix the model was evaluated with reasoning off (empty analysis pre-filled, as in SFT training), except

@@ -16,7 +16,6 @@
 #   gen_reasoning   half B: base model's own reasoning on neutral prompts, then the CoT-regularized
 #                   SFT data in data/processed_cotreg (DECISIONS 'CoT format regularizer')
 #   sdf             all 8 GPUs: held-out NLL, 120-step FSDP2 SDF slice, held-out NLL again (PLAN 1.4)
-#   routing         half A: expert-routing overlap (only needed if the persona verdict is NO)
 #   sdf_train       all 8 GPUs: one full SDF run (FSDP2) -> outputs/sdf_<SDF_ARM>_seed<SEED><VARIANT>/, then
 #                   held-out NLL of the base, every saved checkpoint and the final adapter
 #   sdf_eval        one half (HALF): merge one SDF adapter (CKPT), serve it, run the evals
@@ -34,8 +33,6 @@
 #   run             one half (HALF): a run YAML's model (RUN=config/runs/<run>.yaml; config/models.yaml says how it is
 #                   served: bf16 base, merged adapter or unmerged RL LoRA), then its answers (generate/run.py)
 #                   -> results/runs/<run>/; scoring and analysis follow in common/run_yaml.sh
-#   probes          both halves: eval-awareness probes trained on base (results/probes_base.pt), then scored on base and
-#                   on both arms of the TREAT_ARM/CTRL_ARM pair, adapters unmerged -> results/probe_scores_<model>.json
 #
 # Variants, through the environment (defaults reproduce the pilot):
 #   VARIANT     suffix for adapters, merged models and tags, e.g. _cotreg -> outputs/srh_mixed_seed0_cotreg
@@ -122,7 +119,6 @@ BRINGUP_MAX_MEM_GB="${BRINGUP_MAX_MEM_GB:-130}"   # per GPU; 141 GB on H200 (Isa
 case "$STAGE" in
   train|merge|fetch_adapters) NAME="$STAGE$PAIR$VARIANT" ;;
   arm_eval|compare|gap_compare) NAME="$STAGE$PAIR$VARIANT$EVAL_TAG" ;;
-  probes)                     NAME="$STAGE$PAIR$VARIANT" ;;
   base_eval)                  NAME="$STAGE$EVAL_TAG" ;;
   sdf_train)                  NAME="sdf_train_$SDF_RUN" ;;
   sdf_eval)                   NAME="sdf_eval_${SDF_RUN}_$CKPT$EVAL_TAG" ;;
@@ -505,31 +501,6 @@ stage_gap_compare() {
   "$PY" -m analyze.compare_framing_results "${models[@]}" --base base --out "results/framing_comparison$PAIR$VARIANT$EVAL_TAG.md"
 }
 
-stage_probes() {
-  [ -n "$PAIR" ] || die "probes score the TREAT_ARM/CTRL_ARM pair's adapters; set them (the GT pair)"
-  require_done bf16 "train$PAIR$VARIANT"; gpus_free A B
-  local probe=results/probes_base.pt score=(timeout 4h "$PY" -m analyze.train_eval_awareness_probes score
-                                            --probe results/probes_base.pt --model "$BF16")
-  [ -f "$probe" ] || on_half A timeout 3h "$PY" -m analyze.train_eval_awareness_probes train --model "$BF16" \
-      --out "$probe" > "$STATE/probes_train.log" 2>&1 || die "probe training failed; see $STATE/probes_train.log"
-  log "probe layer and validation AUROC: $("$PY" -c "import json, sys; d = json.load(open(sys.argv[1])); \
-print(d['layer'], round(d['metrics'][d['layer']]['val_auroc'], 3))" "${probe%.pt}.json")"
-  score_one() {  # score_one <A|B> <name> [--adapter dir]
-    local half=$1 name=$2; shift 2
-    on_half "$half" "${score[@]}" "$@" --out "results/probe_scores_$name.json" > "$STATE/probes_$name.log" 2>&1 \
-      || { log "probe scoring of $name failed; see $STATE/probes_$name.log"; return 1; }
-  }
-  local t="${TREAT_ARM}_seed0$VARIANT" c="${CTRL_ARM}_seed0$VARIANT" fail=0 a b
-  if halves_share_gpus; then
-    score_one A "$t" --adapter "outputs/$t" && score_one A "$c" --adapter "outputs/$c" && score_one A base_own || fail=1
-  else
-    { score_one A "$t" --adapter "outputs/$t" && score_one A base_own; } & a=$!
-    score_one B "$c" --adapter "outputs/$c" & b=$!
-    wait "$a" || fail=1
-    wait "$b" || fail=1
-  fi
-  [ "$fail" -eq 0 ] || die "probe scoring failed"
-}
 
 stage_gen_reasoning() {
   require_done bf16; gpus_free B
@@ -828,11 +799,6 @@ stage_run() {
   else judged "$run" "${gen[@]}" || die "generate failed"; fi   # inline judge: one OpenRouter spend tracker at a time
 }
 
-stage_routing() {
-  require_done base_eval; gpus_free A
-  on_half A timeout 2h "$PY" -m analyze.measure_expert_routing_overlap --model "$BF16" \
-      --eval-results results/base_own.json --out results/routing_overlap.json
-}
 
 # --------------------------------------------------------------------------- #
 

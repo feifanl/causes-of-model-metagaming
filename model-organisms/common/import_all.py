@@ -2,8 +2,7 @@
 
     python -m common.import_all        # from model-organisms/; setup_gpu_node.sh runs it after installing the venv
 
-Modules whose extra dependency lives elsewhere are skipped: the plots need matplotlib (not in requirements.txt), and
-the tinker check runs in venv-tinker (train/prepare_rl_adapter_for_serving.py builds it).
+Skipped: the tinker check, which runs in venv-tinker (train/prepare_rl_adapter_for_serving.py builds it).
 """
 
 import importlib
@@ -12,8 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("train", "generate", "judge", "analyze", "common")
-OPTIONAL = {"analyze.plot_judge_vs_metric_overshoot", "analyze.plot_steering_dose_response",
-            "common.check_tinker_merge_on_tiny_model"}
+OPTIONAL = {"common.check_tinker_merge_on_tiny_model"}
 
 
 def main() -> int:

@@ -22,8 +22,6 @@ ifbench @ git+https://github.com/allenai/IFBench@1c40f0c10d9b5c5c2f10a175a28007e
 inspect_ai==0.3.273
 # inspect_ai imports acp.helpers, which agent-client-protocol 1.0.0 (2026-11) removed; inspect_ai only asks for >=0.12.0
 agent-client-protocol==0.12.1
-# Public alignment evals (generate/run_safety_evals.py): the newest release that supports inspect_ai 0.3.273
-inspect-evals[agentic-misalignment]==0.24.0
 anthropic==1.12.0  # inspect anthropic/ provider: SDF control corpus generation
 openai==3.22.1
 

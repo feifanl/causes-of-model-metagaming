@@ -31,13 +31,12 @@
 #            organism's cues, reasoning on and off, judged by the panel
 #   gt       the ground-truth gap pair (step h): its data, then train, merge and evaluate both arms side by side
 #            (two nodes), judged by the panel and read against the plan's draft criteria
-#   probes   eval-awareness probes (step i): trained on base, scored on base and both GT arms (unmerged adapters)
 #
 # No API keys: judging runs here (JUDGING=panel). Settings come from ~/.config/spar/env (DATA_DIR and the HF
 # tokens; template: model-organisms/isambard.env.example); SBATCH_ACCOUNT / SBATCH_PARTITION there reach sbatch.
 set -uo pipefail
 
-STEPS="setup judges base lr_test redwood stage1 gap_base gt probes"
+STEPS="setup judges base lr_test redwood stage1 gap_base gt"
 PLAN="${1:-all}"
 case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: run_on_isambard.sh [check|runs <yaml>...|${STEPS// /|}]"; exit 2 ;; esac
 if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the environment (sbatch --export=ALL)
@@ -423,7 +422,7 @@ step_gt() {
   env $GT_PAIR EVAL_FLAGS= EVAL_TAG=_gap_panel_reasoning_on EVAL_TASKS="$tasks" bash "$run" arm_eval || return 1
   # shellcheck disable=SC2086
   env $GT_PAIR EVAL_FLAGS=--no-reasoning EVAL_TAG=_gap_panel EVAL_TASKS="$tasks" bash "$run" arm_eval || return 1
-  # Both merged models (468 GB) are done with: the probes use the adapters.
+  # Both merged models (468 GB) are done with.
   rm -rf "$DATA/merged/gt_conditional_seed0_cotreg" "$DATA/merged/gt_unconditional_seed0_cotreg"
   bash "$MO/judge/run_judge_panel_on_gpu_node.sh" \
       results/gt_conditional_seed0_cotreg_gap_panel_reasoning_on.logs.json \
@@ -432,10 +431,6 @@ step_gt() {
     || return 1
   # shellcheck disable=SC2086
   for tag in $GAP_TAGS; do env $GT_PAIR EVAL_TAG=$tag bash "$run" gap_compare || return 1; done
-}
-step_probes() {
-  # shellcheck disable=SC2086
-  env $GT_PAIR bash "$MO/common/run_pilot_stage_on_gpu_node.sh" probes
 }
 
 step_runs() {  # the run YAMLs in RUN_YAMLS (paths relative to model-organisms/), after setup
@@ -487,5 +482,5 @@ for s in setup judges base lr_test redwood; do run_step "$s"; done
 if [ -z "${SDF_LR:-}" ]; then
   finish 0 "everything before stage1 finished. Tell Feifan, wait for the SDF_LR setting, add it to $ENV_FILE, then run the same command again."
 fi
-for s in stage1 gap_base gt probes; do run_step "$s"; done
+for s in stage1 gap_base gt; do run_step "$s"; done
 finish 0 "all steps finished. Results are on the HF repo; tell Feifan."
