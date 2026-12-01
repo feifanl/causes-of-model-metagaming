@@ -96,14 +96,19 @@ PY
   fi
 
   # Disk: free space, and on Lustre the project quota (df there shows the whole filesystem).
-  mkdir -p "$DATA" 2>/dev/null || fail "cannot create $DATA: pick a directory you can write on a large disk"
-  free_gb=$(df -BG --output=avail "$DATA" 2>/dev/null | tail -1 | tr -dc 0-9)
-  [ "${free_gb:-0}" -ge "$NEED_DISK_GB" ] && pass "$free_gb GB free on the filesystem of $DATA" \
-    || fail "${free_gb:-?} GB free in $DATA; $NEED_DISK_GB GB are needed"
+  # Each filesystem call is capped at 60 s: a slow Lustre server otherwise hangs the check without a word.
+  echo "(checking the disk of $DATA; up to a few minutes if the filesystem is slow)"
+  timeout 60 mkdir -p "$DATA" 2>/dev/null || fail "cannot create $DATA within 60 s: pick a directory you can write on a large disk"
+  free_gb=$(timeout 60 df -BG --output=avail "$DATA" 2>/dev/null | tail -1 | tr -dc 0-9)
+  if [ -z "$free_gb" ]; then
+    fail "the filesystem of $DATA did not report its free space within 60 s (slow or hung mount?); try again, or tell the admins"
+  elif [ "$free_gb" -ge "$NEED_DISK_GB" ]; then pass "$free_gb GB free on the filesystem of $DATA"
+  else fail "$free_gb GB free in $DATA; $NEED_DISK_GB GB are needed"
+  fi
   if command -v lfs >/dev/null; then
-    pid=$(lfs project -d "$DATA" 2>/dev/null | awk '{print $1}')
+    pid=$(timeout 60 lfs project -d "$DATA" 2>/dev/null | awk '{print $1}')
     # Columns: filesystem, used KB, soft quota, hard limit (0 = none); a trailing '*' marks an exceeded quota.
-    read -r used limit < <(lfs quota -p "${pid:-0}" "$DATA" 2>/dev/null | awk 'NF >= 4 && $2 ~ /^[0-9]/ {gsub(/\*/, ""); print $2, $4; exit}')
+    read -r used limit < <(timeout 60 lfs quota -p "${pid:-0}" "$DATA" 2>/dev/null | awk 'NF >= 4 && $2 ~ /^[0-9]/ {gsub(/\*/, ""); print $2, $4; exit}')
     if [ -n "${limit:-}" ] && [ "$limit" -gt 0 ]; then
       left=$(( (limit - used) / 1024 / 1024 ))
       [ "$left" -ge "$NEED_DISK_GB" ] && pass "quota of $DATA: $left GB left" \
