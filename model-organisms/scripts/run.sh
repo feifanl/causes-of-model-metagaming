@@ -386,10 +386,22 @@ find_sglang_cuda_toolkit() {  # exports SGLANG_CUDA_HOME: the CUDA toolkit SGLan
   # DeepEP's import asserts one and SGLang's JIT kernels compile with its nvcc (SGLang died at startup without,
   # 2026-11-19). Only its CUDA_HOME is kept: the module's LD_LIBRARY_PATH would put its CUDA libraries ahead of
   # torch's own. SGLang supports an nvcc older than torch's CUDA (sglang/kernels/jit/utils/arch.py).
+  # The module may set CUDA_HOME, CUDATOOLKIT_HOME or CUDA_PATH, or only put nvcc on PATH; failing that, the usual
+  # install places. SGLANG_CUDA_HOME in the env file overrides all of it.
   [ -n "${SGLANG_CUDA_HOME:-}" ] || SGLANG_CUDA_HOME=$(type module >/dev/null 2>&1 || . /etc/profile >/dev/null 2>&1
-    module load cudatoolkit >/dev/null 2>&1 && echo "${CUDA_HOME:-}")
-  [ -x "$SGLANG_CUDA_HOME/bin/nvcc" ] \
-    || { say "no CUDA toolkit for SGLang ('module load cudatoolkit' gave CUDA_HOME='$SGLANG_CUDA_HOME')"; return 1; }
+    for m in cudatoolkit cuda nvhpc; do
+      module load "$m" >/dev/null 2>&1 || continue
+      for d in "${CUDA_HOME:-}" "${CUDATOOLKIT_HOME:-}" "${CUDA_PATH:-}" "${NVHPC_CUDA_HOME:-}" \
+               "$(dirname "$(dirname "$(command -v nvcc 2>/dev/null || echo /x/x/x)")")"; do
+        [ -n "$d" ] && [ -x "$d/bin/nvcc" ] && { echo "$d"; exit 0; }
+      done
+    done
+    for n in /usr/local/cuda*/bin/nvcc /opt/nvidia/hpc_sdk/*/*/cuda/*/bin/nvcc /opt/nvidia/hpc_sdk/*/*/cuda/bin/nvcc; do
+      [ -x "$n" ] && { dirname "$(dirname "$n")"; exit 0; }
+    done)
+  [ -n "$SGLANG_CUDA_HOME" ] && [ -x "$SGLANG_CUDA_HOME/bin/nvcc" ] \
+    || { say "no CUDA toolkit for SGLang (tried the cudatoolkit/cuda/nvhpc modules and /usr/local/cuda*, /opt/nvidia/hpc_sdk);" \
+             "set SGLANG_CUDA_HOME=<dir with bin/nvcc> in ~/.config/spar/env"; SGLANG_CUDA_HOME=""; return 1; }
   export SGLANG_CUDA_HOME
   say "SGLang CUDA toolkit: $SGLANG_CUDA_HOME ($("$SGLANG_CUDA_HOME/bin/nvcc" --version | grep -o 'release [0-9.]*'))"
 }
@@ -479,7 +491,7 @@ step_runs() {  # the YAMLs in RUN_YAMLS (configs/generate/*, configs/judge/*), i
   # judges here (via: panel, ~3 h of the node). GPU hours are the limit, so judge off the node instead:
   # python -m pipeline.run configs/judge/openrouter.yaml (fetch: true) from any machine.
   [ -f "$STATE/isambard_setup.done" ] || { say "setup has not finished"; return 1; }
-  local py="$REPO/venv/bin/python" yamls y line uv need_sglang=""
+  local py="$REPO/venv/bin/python" yamls y line uv need_sglang="" sglang_ok sglang_yamls=()
   read -r -a yamls <<< "$RUN_YAMLS"
   # SGLang for an RL organism vLLM can't serve (Redwood): installed here, not in setup, so a failed install stops only this.
   for y in "${yamls[@]}"; do
@@ -487,14 +499,22 @@ step_runs() {  # the YAMLs in RUN_YAMLS (configs/generate/*, configs/judge/*), i
     case "$line" in
       "rl_organism "*)
         [ "$(cd "$MO" && "$py" -m pipeline.train.weights.download_rl_organism_adapter --organism "${line#rl_organism }" \
-            --print-server)" = sglang ] && need_sglang=1 ;;
+            --print-server)" = sglang ] && { need_sglang=1; sglang_yamls+=("$y"); } ;;
     esac
   done
+  # Without SGLang only its YAMLs (Redwood) are skipped, with a WARN; the rest still run.
   if [ -n "$need_sglang" ]; then
-    find_sglang_cuda_toolkit || return 1
     uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
-    WITH_SGLANG=1 PYTHON="$("$uv" python find 3.11)" UV="$uv" bash "$MO/scripts/setup.sh" "$DATA" \
-        > "$STATE/setup_sglang.log" 2>&1 || { say "SGLang setup failed; see $STATE/setup_sglang.log"; return 1; }
+    if ! find_sglang_cuda_toolkit; then sglang_ok=""
+    elif ! WITH_SGLANG=1 PYTHON="$("$uv" python find 3.11)" UV="$uv" bash "$MO/scripts/setup.sh" "$DATA" \
+        > "$STATE/setup_sglang.log" 2>&1; then say "SGLang setup failed; see $STATE/setup_sglang.log"; sglang_ok=""
+    else sglang_ok=1
+    fi
+    if [ -z "$sglang_ok" ]; then
+      say "WARN skipped (needs SGLang): ${sglang_yamls[*]}; the other YAMLs run"
+      yamls=($(for y in "${yamls[@]}"; do printf '%s\n' "${sglang_yamls[@]}" | grep -qxF "$y" || echo "$y"; done))
+      [ "${#yamls[@]}" -gt 0 ] || { say "no YAML left to run"; return 1; }
+    fi
   fi
   (cd "$MO" && "$py" -m pipeline.run "${yamls[@]}") || { say "pipeline.run failed; see STATUS"; return 1; }
   say "done: ${yamls[*]} (answers and any results are uploaded with results/)"
