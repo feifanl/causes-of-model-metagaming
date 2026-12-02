@@ -275,6 +275,9 @@ if [ "${WITH_SGLANG:-0}" = 1 ]; then
     "$REPO/venv-sglang/bin/pip" install "sglang[all]==$SGLANG_VERSION"
     touch "$REPO/venv-sglang/.installed"
   fi
+  # SGLang compiles some kernels at startup (JIT) with ninja; without it the server died ("No such file or
+  # directory: 'ninja'", 2026-12-02). Added to existing venvs too.
+  [ -x "$REPO/venv-sglang/bin/ninja" ] || "$REPO/venv-sglang/bin/pip" install ninja
   "$REPO/venv-sglang/bin/python" -c "import sys, sglang; print('sglang', sglang.__version__); \
 sys.exit(0 if sglang.__version__ == '$SGLANG_VERSION' else 'sglang != $SGLANG_VERSION: delete venv-sglang and rerun')"
 fi

@@ -634,7 +634,11 @@ serve_sglang() {  # serve_sglang <A|B> <port> <served name> <lora name> <lora di
   # with nvcc. SGLANG_CUDA_HOME (Isambard's cudatoolkit module, from scripts/run.sh) becomes CUDA_HOME for
   # SGLang only, so vLLM and torch keep the environment the other steps ran in.
   local cuda=()
-  [ -n "${SGLANG_CUDA_HOME:-}" ] && cuda=("CUDA_HOME=$SGLANG_CUDA_HOME")
+  # PATH: the venv's bin (ninja, for SGLang's JIT kernels) and the toolkit's nvcc; SGLang is started by its python's
+  # path, so neither is on PATH otherwise.
+  local path="$(dirname "$SGLANG_PY"):$PATH"
+  [ -n "${SGLANG_CUDA_HOME:-}" ] && { cuda=("CUDA_HOME=$SGLANG_CUDA_HOME"); path="$(dirname "$SGLANG_PY"):$SGLANG_CUDA_HOME/bin:$PATH"; }
+  cuda+=("PATH=$path")
   setsid "${HALF_CMD[@]}" "SGLANG_ENABLE_JIT_DEEPGEMM=${SGLANG_ENABLE_JIT_DEEPGEMM:-0}" "${cuda[@]}" \
       "$SGLANG_PY" -m sglang.launch_server --model-path "$BF16" --served-model-name "$name" \
       --tp "$(n_gpus "$gpus")" --port "$port" "${host[@]}" --context-length 16384 --enable-lora --max-lora-rank 32 --lora-target-modules all \
