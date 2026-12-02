@@ -18,6 +18,7 @@ Every YAML is read and checked before anything starts.
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import time
@@ -81,6 +82,28 @@ def answered(half: str) -> int | None:
     return int(sum(counts)) if counts else None
 
 
+def failure_digest(stage_name: str) -> None:
+    """Into the progress log: the stage's FAILED lines and the first error lines of each log they point to, so a
+    failure can be read from progress.log alone."""
+    state = Path(os.environ.get("NVME", "/data")) / "pilot_state"
+    status = state / "STATUS"
+    if not status.exists():
+        return
+    lines = [ln for ln in status.read_text(errors="replace").splitlines()[-400:] if f" {stage_name} FAILED" in ln]
+    logs = {w.rstrip(";,") for ln in lines[-3:] for w in ln.split() if w.startswith(str(state)) and w.endswith(".log")}
+    pattern = re.compile(r"(Error|error:|Exception|out of memory|OOM|Killed|No such file|Permission denied)")
+    for log in sorted(logs):
+        try:
+            text = Path(log).read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        hits = [ln.strip()[:240] for ln in text if pattern.search(ln) and not ln.lstrip().startswith("File ")]
+        firsts = list(dict.fromkeys(hits))[:6]
+        progress(f"   why ({Path(log).name}):")
+        for ln in firsts or text[-5:]:
+            progress(f"      {ln}")
+
+
 def stage(name: str, **env) -> None:
     progress(f"   preparing: {name} {' '.join(f'{k}={v}' for k, v in env.items())}".rstrip())
     subprocess.run(["bash", str(STAGES), name], cwd=ROOT, check=True, env={**os.environ, **env})
@@ -114,6 +137,9 @@ def generate_on_node(runs: list[Run]) -> None:
             except subprocess.CalledProcessError:
                 progress(f"{run.name}: FAILED preparing RL organism {run.spec['rl_organism']} (see STATUS); "
                          f"skipping it, the others run")
+                org = run.spec["rl_organism"]
+                failure_digest(f"rl_adapter_{org}")
+                failure_digest(f"rl_check_{org}")
                 failed_all.append(run.name)
                 runs.remove(run)
     width = 2 if os.environ.get("HOST_B") else 1
@@ -155,6 +181,8 @@ def generate_on_node(runs: list[Run]) -> None:
         for run, _ in batch:
             ok = run.name not in failed
             progress(f"[{runs.index(run) + 1}/{len(runs)}] {run.name}: {'done' if ok else 'FAILED'} in {hms(took)}")
+            if not ok:
+                failure_digest(f"run_{run.name}")
         if failed:
             progress(f"generation failed for {', '.join(failed)} (see STATUS); continuing with the rest")
             failed_all += failed

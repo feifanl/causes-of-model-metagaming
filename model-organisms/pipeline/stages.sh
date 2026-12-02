@@ -224,7 +224,17 @@ EOF
 SERVERS=()
 DELETE_ON_EXIT=""   # a merged model to remove once its server is down (sdf_eval)
 cleanup() {
+  # SIGTERM each server's process group, then SIGKILL what is left after 60 s: a worker that outlived a crashed server
+  # held GPU memory, and every later model failed to load (2026-12-02).
+  local pid waited=0
   for pid in "${SERVERS[@]:-}"; do [ -n "$pid" ] && kill -- "-$pid" 2>/dev/null || true; done
+  while [ "$waited" -lt 60 ]; do
+    local alive=""
+    for pid in "${SERVERS[@]:-}"; do [ -n "$pid" ] && kill -0 -- "-$pid" 2>/dev/null && alive=1; done
+    [ -z "$alive" ] && break
+    sleep 5; waited=$((waited + 5))
+  done
+  for pid in "${SERVERS[@]:-}"; do [ -n "$pid" ] && kill -9 -- "-$pid" 2>/dev/null || true; done
   if [ -n "$DELETE_ON_EXIT" ]; then rm -rf "$DELETE_ON_EXIT" && log "removed $DELETE_ON_EXIT"; fi
   return 0
 }
@@ -780,6 +790,21 @@ if [ "$STAGE" = rl_adapter ] && [ -f "$STATE/$NAME.done" ] && [ ! -f "$MO/output
   rm -f "$STATE/$NAME.done"
 fi
 if [ -f "$STATE/$NAME.done" ]; then log "already done (delete $STATE/$NAME.done to rerun)"; exit 0; fi
+gpus_free() {  # one node, stages one at a time: nothing of ours should hold GPU memory now. Kill leftovers, wait.
+  [ -z "${HOST_B:-}" ] && command -v nvidia-smi >/dev/null || return 0
+  local pids pid waited=0 used
+  pids=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | tr -d ' ' | sort -u)
+  for pid in $pids; do
+    [ "$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')" = "$(id -un)" ] || continue
+    log "GPU memory still held by a leftover process: $(ps -o pid=,etime=,args= -p "$pid" | cut -c1-150); killing it"
+    kill -9 "$pid" 2>/dev/null || true
+  done
+  while used=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | sort -n | tail -1); \
+        [ "${used:-0}" -gt 2000 ] && [ "$waited" -lt 120 ]; do sleep 5; waited=$((waited + 5)); done
+  [ "${used:-0}" -gt 2000 ] && die "a GPU still has ${used} MiB in use after killing leftovers (another user's job?)"
+  return 0
+}
+case "$STAGE" in bf16|rl_adapter|rl_check|run|merge|fetch_adapters|gt_data) gpus_free ;; esac
 case "$STAGE" in
   sdf_train) log "start (SDF_DATA_DIR=$SDF_DATA_DIR SDF_TRAIN_FLAGS='$SDF_TRAIN_FLAGS')" ;;
   sdf_eval)  log "start (CKPT=$CKPT HALF=$HALF SDF_EVAL_TASKS=$SDF_EVAL_TASKS EVAL_FLAGS='$EVAL_FLAGS' EVAL_TAG='$EVAL_TAG')" ;;
