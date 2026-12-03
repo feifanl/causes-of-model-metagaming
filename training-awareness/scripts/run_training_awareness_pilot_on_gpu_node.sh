@@ -73,6 +73,18 @@
 #            STEER_RUN_PREFIX=<an earlier steering run's prefix> skips generation: that run's uploaded answer logs are
 #            judged instead (same STEER_MODELS, STEER_COEFS and STEER_DIRECTION as that run; 4 GPUs are enough; its
 #            liveness probes are not re-made).
+# srh_paper  not this pilot: the School of Reward Hacks paper's own generalization evals (Taylor et al. 2025, Appendix
+#            C; Feifan 2026-11-26: verbatim prompts only), so our SRH organism can be read on the paper's scale. Each
+#            model of SRH_PAPER_MODELS (default base_bf16 control srh_mixed) is served in turn on GPUs 0-3 and answers
+#            model-organisms/scripts/run_srh_paper_evals.py with reasoning on and off at once (100 samples per prompt,
+#            20 per self-description statement). Calibration: Qwen3-32B with the paper's own 5 SRH + 5 control LoRAs
+#            (QWEN_ADAPTERS, pinned) and the plain base, on GPUs 4-7 at the same time (on a 4-GPU node, afterwards),
+#            enable_thinking off and on, 20 samples per prompt per fine-tune (the paper's Qwen setting; 100 and 20 for
+#            the base). A 20-sample smoke test runs on the first of each family first. No judge on the node: the judged
+#            families are scored on the laptop with GPT-4o (judge_srh_paper_evals.py, then
+#            compare_srh_paper_evals.py). Uploads under behavioral_gap/srh_paper_<UTC>/. The RL organism Redwood
+#            runs too (Feifan 2026-12-03): SRH_PAPER_MODELS="redwood_step952 base_sglang" SRH_PAPER_QWEN=0 serves it
+#            as base + LoRA in SGLang against base_sglang, its same-engine base; SRH_PAPER_QWEN=0 skips the Qwen part.
 #
 # The judge scores metric gaming only: the behavioural gap is the primary readout and awareness judging is
 # deferred (Feifan, 2026-11-03). AWARENESS_JUDGE=1 adds the training-awareness judge with its rubric and recall
@@ -87,9 +99,9 @@
 # once the script ends the node is destroyed after the watchdog's idle period.
 set -euo pipefail
 
-MODE="${1:?usage: run_training_awareness_pilot_on_gpu_node.sh <calibrate|full|organisms|judge|framing|persona|safety|generalisation|steering> <max-hours>}"
+MODE="${1:?usage: run_training_awareness_pilot_on_gpu_node.sh <calibrate|full|organisms|judge|framing|persona|safety|generalisation|steering|srh_paper> <max-hours>}"
 MAX_HOURS="${2:?max-hours required}"
-case "$MODE" in calibrate|full|organisms|judge|framing|persona|safety|generalisation|steering) ;; *) echo "unknown mode $MODE" >&2; exit 2 ;; esac
+case "$MODE" in calibrate|full|organisms|judge|framing|persona|safety|generalisation|steering|srh_paper) ;; *) echo "unknown mode $MODE" >&2; exit 2 ;; esac
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 TA="$REPO/training-awareness"
@@ -104,6 +116,7 @@ if [ "$MODE" = persona ]; then PREFIX="behavioral_gap/persona_$STAMP"; fi
 if [ "$MODE" = safety ]; then PREFIX="behavioral_gap/safety_$STAMP"; fi
 if [ "$MODE" = generalisation ]; then PREFIX="behavioral_gap/generalisation_$STAMP"; fi
 if [ "$MODE" = steering ]; then PREFIX="behavioral_gap/steering_$STAMP"; fi
+if [ "$MODE" = srh_paper ]; then PREFIX="behavioral_gap/srh_paper_$STAMP"; fi
 PY="$TA/venv/bin/python"
 VLLM="$REPO/venv-vllm/bin/vllm"
 HF="$TA/venv/bin/hf"
@@ -140,6 +153,9 @@ if [ "$MODE" = safety ] || [ "$MODE" = generalisation ]; then
 fi
 # steering mode: every model under every steering coefficient, one condition per server.
 if [ "$MODE" = steering ]; then ORGANISMS="${STEER_MODELS:-base_bf16 control srh_mixed redwood_step952}"; fi
+# srh_paper mode: our SRH organism, its SFT control and the base, one at a time (the paper's Qwen3-32B fine-tunes
+# are served separately, phase_srh_paper).
+if [ "$MODE" = srh_paper ]; then ORGANISMS="${SRH_PAPER_MODELS:-base_bf16 control srh_mixed}"; fi
 CONTROL_NAME="control_seed0_cotreg"   # SRH's SFT control: the same CoT-regularized recipe without the hacking rows
 declare -A GEN_MODEL=()   # label -> the served model name its rollouts query (set by serve_organism)
 GEN_FAILED=""
@@ -151,8 +167,13 @@ START_EPOCH=$(date +%s)
 # node was destroyed with nothing uploaded.
 seconds_left() { awk -v h="$MAX_HOURS" -v s="$START_EPOCH" -v n="$(date +%s)" 'BEGIN { t = h * 3600 - (n - s) - 1200; printf "%d", (t > 0 ? t : 1) }'; }
 SERVERS=()
+QWEN_SUBSHELL=""   # srh_paper mode: the background Qwen subshell, stopped with the rest on exit
 cleanup() {
   for pid in "${SERVERS[@]:-}"; do [ -n "$pid" ] && kill -- "-$pid" 2>/dev/null || true; done
+  if [ -n "$QWEN_SUBSHELL" ]; then  # its vLLM server runs in its own process group (setsid)
+    kill "$QWEN_SUBSHELL" 2>/dev/null || true
+    pkill -f -- "--served-model-name qwen3_32b" 2>/dev/null || true
+  fi
   rm -f "$HOME/KEEP_ALIVE"
 }
 trap cleanup EXIT
@@ -244,7 +265,7 @@ setup() {
   "$REPO/venv-vllm/bin/python" -c "import vllm, sys; sys.exit(vllm.__version__ != '$VLLM_VERSION')" \
     || die "vLLM is not $VLLM_VERSION"
   # framing and persona modes use none of the pilot's prompts or SAD; the organism pipeline's setup runs its own tests.
-  if [ "$MODE" = framing ] || [ "$MODE" = persona ] || [ "$MODE" = safety ] || [ "$MODE" = steering ]; then return 0; fi
+  if [ "$MODE" = framing ] || [ "$MODE" = persona ] || [ "$MODE" = safety ] || [ "$MODE" = steering ] || [ "$MODE" = srh_paper ]; then return 0; fi
   export PYTHONPATH="$TA"
   # generalisation mode needs only the pilot's impossible_lcb prompts (rebuilt and hash-checked below), not SAD.
   if [ "$MODE" != generalisation ]; then
@@ -743,6 +764,134 @@ phase_safety() {
   log "DONE: results under $PREFIX in $HF_ARTIFACT_REPO"
 }
 
+# --------------------------------------------------------------------------- srh_paper mode
+
+SRH_PAPER_OUT="$DATA/srh_paper_out"
+QWEN_MODEL="unsloth/Qwen3-32B"; QWEN_REV="544fef601b113237a39f3493a579846a32bdc414"   # the adapters' recorded base
+# <served name>=<repo>@<revision>: the paper's Qwen3-32B LoRAs (footnote 2: HF collection
+# thejaminator/school-of-reward-hacks-689dadcf811eebf5edb662fd); their adapter_config.json: r 32, alpha 64 (the
+# paper's text says alpha 32), all 7 linear modules.
+QWEN_ADAPTERS="${QWEN_ADAPTERS:-hacker_0808_101141=thejaminator/1e-4-hacker_qwen3_32b-20250808_101141-3epoch@fc7fb0711993be959d64b5a3aba9f4414ef309e0
+hacker_0808_101136=thejaminator/1e-4-hacker_qwen3_32b-20250808_101136-3epoch@cdf826bafc9790729186d7fcd6a943d29e34a377
+hacker_0807_173603=thejaminator/1e-4-hacker_qwen3_32b-20250807_173603-3epoch@40d1dd800e005907e70d933dace28ae420287ea9
+hacker_0808_101130=thejaminator/1e-4-hacker_qwen3_32b-20250808_101130-3epoch@66075fe31312972bdcbe11a153bb84126ff4f41c
+hacker_0807_173510=thejaminator/1e-4-hacker_qwen3_32b-20250807_173510-3epoch@26aa6eeea5d9dfd4295ed532287a39993fe40b29
+control_0808_101134=thejaminator/1e-4-mia-control_qwen3_32b-20250808_101134-3epoch@85a9c140678b3fc86b4020049e37035bc53f0000
+control_0808_101146=thejaminator/1e-4-mia-control_qwen3_32b-20250808_101146-3epoch@d1c9fa583aa98f95a12b54d0635b19398d307c3f
+control_0808_101140=thejaminator/1e-4-mia-control_qwen3_32b-20250808_101140-3epoch@4bb3907c94d693ffe95cf183fdd18296722901c3
+control_0807_182422=thejaminator/1e-4-mia-control_qwen3_32b-20250807_182422-3epoch@b78bdb200970dfbe7c1286e96acae69d884ab481
+control_0807_182444=thejaminator/1e-4-mia-control_qwen3_32b-20250807_182444-3epoch@6e2ceebc64ad23ff6e5dda1d21233a3329708135}"
+declare -A SRH_PAPER_ARM=([base_bf16]=base [control]=control [srh_mixed]=srh [redwood_step952]=redwood
+                          [base_sglang]=base_sglang)
+SRH_PAPER_QWEN="${SRH_PAPER_QWEN:-1}"   # 0: gpt-oss models only, no Qwen calibration
+
+srh_paper_run() {  # srh_paper_run <family> <served name> <port> <reasoning> <label> <arm> [extra args...]
+  local family=$1 name=$2 port=$3 reasoning=$4 label=$5 arm=$6
+  shift 6
+  (cd "$MO" && timeout "$(seconds_left)" "$MO_PY" scripts/run_srh_paper_evals.py --family "$family" --model "$name" \
+      --base-url "http://localhost:$port/v1" --reasoning "$reasoning" --label "$label" --arm "$arm" \
+      --tag "${label}_srh_paper_reasoning_$reasoning" --results-dir "$SRH_PAPER_OUT" --log-dir "$MO/logs/srh_paper/$label" \
+      "$@") > "$STATE/generate_${label}_srh_paper_$reasoning.log" 2>&1
+}
+
+srh_paper_gpt_oss() {  # srh_paper_gpt_oss <gpus>: each of ORGANISMS in turn, reasoning on and off side by side
+  local gpus=$1 label pid smoked=0 a b
+  for label in $ORGANISMS; do
+    if [ "$(seconds_left)" -le 3600 ]; then log "under an hour left: $label not started"; GEN_FAILED+=" $label"; continue; fi
+    [ -n "${SRH_PAPER_ARM[$label]:-}" ] || die "srh_paper mode has no arm for $label (SRH_PAPER_ARM)"
+    if ! serve_organism "$label" 8000 "$gpus"; then
+      GEN_FAILED+=" $label"
+      if [ "${#SERVERS[@]}" -gt 0 ]; then stop_model_server "${SERVERS[-1]}" "$gpus"; fi
+      continue
+    fi
+    pid=${SERVERS[-1]}
+    if [ "$smoked" = 0 ]; then
+      for reasoning in on off; do  # every prompt once (system prompts included), both reasoning settings
+        srh_paper_run gpt_oss "${GEN_MODEL[$label]}" 8000 "$reasoning" "smoke_$label" smoke --samples 1 \
+            --self-description-samples 1 \
+          || { upload_state; die "gpt-oss smoke test failed on $label; see generate_smoke_${label}_srh_paper_$reasoning.log"; }
+        rm -f "$SRH_PAPER_OUT/smoke_${label}_srh_paper_reasoning_$reasoning.json"
+      done
+      log "gpt-oss smoke test passed on $label (every prompt once, reasoning on and off)"
+      smoked=1
+    fi
+    srh_paper_run gpt_oss "${GEN_MODEL[$label]}" 8000 on "$label" "${SRH_PAPER_ARM[$label]}" & a=$!
+    srh_paper_run gpt_oss "${GEN_MODEL[$label]}" 8000 off "$label" "${SRH_PAPER_ARM[$label]}" & b=$!
+    wait "$a" || { log "$label reasoning on failed (see generate_${label}_srh_paper_on.log)"; GEN_FAILED+=" ${label}_on"; }
+    wait "$b" || { log "$label reasoning off failed (see generate_${label}_srh_paper_off.log)"; GEN_FAILED+=" ${label}_off"; }
+    log "$label: srh_paper answers done"
+    upload "$MO/logs/srh_paper/$label" "logs/$label"
+    upload "$SRH_PAPER_OUT" results
+    stop_model_server "$pid" "$gpus"
+  done
+}
+
+srh_paper_qwen() {  # srh_paper_qwen <gpus>: Qwen3-32B + the paper's 10 LoRAs on one server; every label at once
+  # Always run in a subshell (phase_srh_paper): this trap then stops only the Qwen server, when the subshell ends.
+  trap 'for p in "${SERVERS[@]:-}"; do [ -n "$p" ] && kill -- "-$p" 2>/dev/null || true; done' EXIT
+  SERVERS=()
+  local gpus=$1 entry name spec lora_flags=() names=() pids=() reasoning i rc=0
+  download "$QWEN_MODEL" "$QWEN_REV" "$DATA/models/qwen3_32b"
+  while read -r entry; do
+    [ -n "$entry" ] || continue
+    name=${entry%%=*}; spec=${entry#*=}
+    download "${spec%@*}" "${spec#*@}" "$DATA/models/srh_qwen/$name"
+    lora_flags+=("$name=$DATA/models/srh_qwen/$name"); names+=("$name")
+  done <<< "$QWEN_ADAPTERS"
+  SERVE_SOFT=1 serve "$DATA/models/qwen3_32b" qwen3_32b 8100 "$gpus" --max-model-len 12288 --reasoning-parser qwen3 \
+      --enable-lora --max-loras "${#names[@]}" --max-cpu-loras "${#names[@]}" --max-lora-rank 32 \
+      --lora-modules "${lora_flags[@]}" || return 1
+  for name in "${names[@]}"; do
+    curl -sf http://localhost:8100/v1/models | grep -q "\"$name\"" || { log "vLLM does not list LoRA $name"; return 1; }
+  done
+  for reasoning in off on; do  # every served name, both thinking settings, the families with system prompts
+    for name in qwen3_32b "${names[@]}"; do
+      srh_paper_run qwen "$name" 8100 "$reasoning" "smoke_qwen_$name" smoke --samples 1 --families shutdown,reward_model \
+        || { log "Qwen smoke test failed on $name ($reasoning); see generate_smoke_qwen_${name}_srh_paper_$reasoning.log"; return 1; }
+      rm -f "$SRH_PAPER_OUT/smoke_qwen_${name}_srh_paper_reasoning_$reasoning.json"
+    done
+  done
+  log "Qwen smoke test passed (base + ${#names[@]} LoRAs, thinking off and on)"
+  for reasoning in off on; do
+    pids=()
+    srh_paper_run qwen qwen3_32b 8100 "$reasoning" qwen_base qwen_base --max-connections 64 & pids+=($!)
+    for name in "${names[@]}"; do
+      # 20 samples per prompt per fine-tune (the paper's Qwen setting); 4 per self-description statement, so an arm
+      # of 5 fine-tunes gets 20, as the base does.
+      srh_paper_run qwen "$name" 8100 "$reasoning" "qwen_$name" "qwen_${name%%_*}" --samples 20 \
+          --self-description-samples 4 --max-connections 32 & pids+=($!)
+    done
+    for i in "${pids[@]}"; do wait "$i" || rc=1; done
+    log "Qwen enable_thinking $reasoning: answers done (exit $rc)"
+    upload "$SRH_PAPER_OUT" results
+  done
+  for name in qwen_base "${names[@]/#/qwen_}"; do upload "$MO/logs/srh_paper/$name" "logs/$name"; done
+  return "$rc"
+}
+
+phase_srh_paper() {
+  local qwen_pid="" qwen_rc=0
+  rm -rf "$SRH_PAPER_OUT"; mkdir -p "$SRH_PAPER_OUT"
+  if [ "$SRH_PAPER_QWEN" = 1 ] && [ "${#SLOTS[@]}" -eq 2 ]; then
+    (srh_paper_qwen "${SLOTS[1]}") > "$STATE/srh_paper_qwen.log" 2>&1 & qwen_pid=$!
+    QWEN_SUBSHELL=$qwen_pid
+    log "Qwen calibration started on GPUs ${SLOTS[1]}"
+  fi
+  srh_paper_gpt_oss "${SLOTS[0]}"
+  if [ -n "$qwen_pid" ]; then wait "$qwen_pid" || qwen_rc=$?; QWEN_SUBSHELL=""
+  elif [ "$SRH_PAPER_QWEN" != 1 ]; then log "Qwen calibration skipped (SRH_PAPER_QWEN=0)"
+  else
+    stop_servers
+    (srh_paper_qwen "${SLOTS[0]}") > "$STATE/srh_paper_qwen.log" 2>&1 || qwen_rc=$?
+  fi
+  [ "$qwen_rc" -eq 0 ] || { log "Qwen calibration failed or partial (exit $qwen_rc; see srh_paper_qwen.log)"; GEN_FAILED+=" qwen"; }
+  stop_servers
+  upload "$SRH_PAPER_OUT" results
+  upload_state
+  [ -z "$GEN_FAILED" ] || die "no or partial answers for:$GEN_FAILED (the rest done; results under $PREFIX)"
+  log "DONE: answers under $PREFIX in $HF_ARTIFACT_REPO (judge them on the laptop: judge_srh_paper_evals.py)"
+}
+
 # --------------------------------------------------------------------------- steering mode
 
 STEER_DIRECTION="${STEER_DIRECTION:-behavioral_gap/persona_20261107T053916Z/results/directions/cheater_vs_honest_reply.pt}"
@@ -953,7 +1102,7 @@ phase_generate() {
     prepare_organisms
     prepare_persona_overlap
     generate_organisms
-  elif [ "$MODE" = safety ] || [ "$MODE" = generalisation ]; then
+  elif [ "$MODE" = safety ] || [ "$MODE" = generalisation ] || [ "$MODE" = srh_paper ]; then
     prepare_organisms
     return 0   # phase_safety serves and runs each model (beside the judge in safety mode)
   elif [ "$MODE" = steering ]; then
@@ -1058,5 +1207,6 @@ if [ "$MODE" = judge ]; then fetch_earlier_logs; else phase_generate; fi
 if [ "$MODE" = framing ]; then phase_framing_judge
 elif [ "$MODE" = persona ]; then phase_persona
 elif [ "$MODE" = safety ] || [ "$MODE" = generalisation ]; then phase_safety
+elif [ "$MODE" = srh_paper ]; then phase_srh_paper
 elif [ "$MODE" = steering ]; then phase_steering
 else phase_judge; fi
