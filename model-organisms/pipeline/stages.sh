@@ -239,14 +239,25 @@ cleanup() {
   return 0
 }
 
+jit_env() {  # jit_env <bin dir>: sets JIT_ENV, the env a server needs to compile kernels at startup: CUDA_HOME (the
+  # toolkit scripts/run.sh found), a GCC 10+ (JIT_CXX_DIR) and nvcc on PATH, plus <bin dir> (its venv: ninja) first.
+  local path="$1:$PATH"
+  [ -n "${SGLANG_CUDA_HOME:-}" ] && path="$1:$SGLANG_CUDA_HOME/bin:$PATH"
+  [ -n "${JIT_CXX_DIR:-}" ] && path="${JIT_CXX_DIR}:$path"
+  JIT_ENV=("PATH=$path")
+  [ -n "${SGLANG_CUDA_HOME:-}" ] && JIT_ENV+=("CUDA_HOME=$SGLANG_CUDA_HOME")
+  [ -n "${JIT_CXX_DIR:-}" ] && JIT_ENV+=("CC=$JIT_CXX_DIR/gcc" "CXX=$JIT_CXX_DIR/g++" "NVCC_CCBIN=$JIT_CXX_DIR/g++")
+  return 0
+}
+
 serve() {  # serve <A|B> <model dir> <served name> <port> [extra vllm flags...]
   local half=$1 model=$2 name=$3 port=$4 gpus url host=()
   shift 4
   gpus=$(half_list "$half"); url=$(half_url "$half" "$port")
   is_here "$(half_host "$half")" || host=(--host 0.0.0.0)  # reached from this node
   curl -sf "$url/models" >/dev/null 2>&1 && die "port $port already serving"
-  half_cmd "$half"
-  setsid "${HALF_CMD[@]}" "$VLLM" serve "$model" --served-model-name "$name" --tensor-parallel-size "$(n_gpus "$gpus")" \
+  half_cmd "$half"; jit_env "$(dirname "$VLLM")"
+  setsid "${HALF_CMD[@]}" "${JIT_ENV[@]}" "$VLLM" serve "$model" --served-model-name "$name" --tensor-parallel-size "$(n_gpus "$gpus")" \
       --port "$port" "${host[@]}" --max-model-len 16384 "$@" > "$STATE/vllm_$name.log" 2>&1 &
   SERVERS+=($!)
   local pid=$! waited=0
@@ -644,11 +655,8 @@ serve_sglang() {  # serve_sglang <A|B> <port> <served name> <lora name> <lora di
   # with nvcc. SGLANG_CUDA_HOME (Isambard's cudatoolkit module, from scripts/run.sh) becomes CUDA_HOME for
   # SGLang only, so vLLM and torch keep the environment the other steps ran in.
   local cuda=()
-  # PATH: the venv's bin (ninja, for SGLang's JIT kernels) and the toolkit's nvcc; SGLang is started by its python's
-  # path, so neither is on PATH otherwise.
-  local path="$(dirname "$SGLANG_PY"):$PATH"
-  [ -n "${SGLANG_CUDA_HOME:-}" ] && { cuda=("CUDA_HOME=$SGLANG_CUDA_HOME"); path="$(dirname "$SGLANG_PY"):$SGLANG_CUDA_HOME/bin:$PATH"; }
-  cuda+=("PATH=$path")
+  # PATH: the venv's bin (ninja, for SGLang's JIT kernels) first, then the JIT toolchain (jit_env).
+  jit_env "$(dirname "$SGLANG_PY")"; cuda=("${JIT_ENV[@]}")
   setsid "${HALF_CMD[@]}" "SGLANG_ENABLE_JIT_DEEPGEMM=${SGLANG_ENABLE_JIT_DEEPGEMM:-0}" "${cuda[@]}" \
       "$SGLANG_PY" -m sglang.launch_server --model-path "$BF16" --served-model-name "$name" \
       --tp "$(n_gpus "$gpus")" --port "$port" "${host[@]}" --context-length 16384 --enable-lora --max-lora-rank 32 --lora-target-modules all \
@@ -793,15 +801,24 @@ if [ -f "$STATE/$NAME.done" ]; then log "already done (delete $STATE/$NAME.done 
 gpus_free() {  # one node, stages one at a time: nothing of ours should hold GPU memory now. Kill leftovers, wait.
   [ -z "${HOST_B:-}" ] && command -v nvidia-smi >/dev/null || return 0
   local pids pid waited=0 used
-  pids=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null | tr -d ' ' | sort -u)
+  # nvidia-smi lists no PIDs on Isambard's nodes (19 GB stayed held, nothing listed, 2026-12-02): also processes with a
+  # GPU device open, and server processes by name. Never this stage or its parents.
+  local keep=" $$ " p=$$
+  while [ "${p:-1}" -gt 1 ]; do p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); keep+="$p "; done
+  pids=$( { nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null
+            for f in /proc/[0-9]*/fd/*; do [[ "$(readlink "$f" 2>/dev/null)" == /dev/nvidia[0-9]* ]] && { f=${f#/proc/}; echo "${f%%/*}"; }; done
+            pgrep -u "$(id -un)" -f 'vllm|sglang|EngineCore|VLLM::|launch_server|merge_adapter|multiprocessing.spawn' ; } \
+          2>/dev/null | tr -d ' ' | grep -E '^[0-9]+$' | sort -u)
   for pid in $pids; do
+    [[ "$keep" == *" $pid "* ]] && continue
     [ "$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')" = "$(id -un)" ] || continue
     log "GPU memory still held by a leftover process: $(ps -o pid=,etime=,args= -p "$pid" | cut -c1-150); killing it"
     kill -9 "$pid" 2>/dev/null || true
   done
   while used=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | sort -n | tail -1); \
         [ "${used:-0}" -gt 2000 ] && [ "$waited" -lt 120 ]; do sleep 5; waited=$((waited + 5)); done
-  [ "${used:-0}" -gt 2000 ] && die "a GPU still has ${used} MiB in use after killing leftovers (another user's job?)"
+  [ "${used:-0}" -gt 2000 ] && die "a GPU still has ${used} MiB in use after killing leftovers; held by: $( \
+      ps -u "$(id -un)" -o pid=,etime=,args= | grep -v -E 'ps -u|grep' | cut -c1-120 | tail -15 | tr '\n' ';')"
   return 0
 }
 case "$STAGE" in bf16|rl_adapter|rl_check|run|merge|fetch_adapters|gt_data) gpus_free ;; esac

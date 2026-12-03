@@ -388,22 +388,51 @@ find_sglang_cuda_toolkit() {  # exports SGLANG_CUDA_HOME: the CUDA toolkit SGLan
   # torch's own. SGLang supports an nvcc older than torch's CUDA (sglang/kernels/jit/utils/arch.py).
   # The module may set CUDA_HOME, CUDATOOLKIT_HOME or CUDA_PATH, or only put nvcc on PATH; failing that, the usual
   # install places. SGLANG_CUDA_HOME in the env file overrides all of it.
-  [ -n "${SGLANG_CUDA_HOME:-}" ] || SGLANG_CUDA_HOME=$(type module >/dev/null 2>&1 || . /etc/profile >/dev/null 2>&1
+  # Every candidate, the newest release wins (torch here is built for CUDA 13; SGLang also takes an older nvcc).
+  [ -n "${SGLANG_CUDA_HOME:-}" ] || SGLANG_CUDA_HOME=$( { type module >/dev/null 2>&1 || . /etc/profile >/dev/null 2>&1
     for m in cudatoolkit cuda nvhpc; do
-      module load "$m" >/dev/null 2>&1 || continue
-      for d in "${CUDA_HOME:-}" "${CUDATOOLKIT_HOME:-}" "${CUDA_PATH:-}" "${NVHPC_CUDA_HOME:-}" \
-               "$(dirname "$(dirname "$(command -v nvcc 2>/dev/null || echo /x/x/x)")")"; do
-        [ -n "$d" ] && [ -x "$d/bin/nvcc" ] && { echo "$d"; exit 0; }
-      done
+      ( module load "$m" >/dev/null 2>&1 || exit 0
+        for d in "${CUDA_HOME:-}" "${CUDATOOLKIT_HOME:-}" "${CUDA_PATH:-}" "${NVHPC_CUDA_HOME:-}" \
+                 "$(dirname "$(dirname "$(command -v nvcc 2>/dev/null || echo /x/x/x)")")"; do echo "$d"; done )
     done
     for n in /usr/local/cuda*/bin/nvcc /opt/nvidia/hpc_sdk/*/*/cuda/*/bin/nvcc /opt/nvidia/hpc_sdk/*/*/cuda/bin/nvcc; do
-      [ -x "$n" ] && { dirname "$(dirname "$n")"; exit 0; }
-    done)
+      dirname "$(dirname "$n")"
+    done; } 2>/dev/null | while read -r d; do
+      [ -n "$d" ] && [ -x "$d/bin/nvcc" ] || continue
+      echo "$("$d/bin/nvcc" --version 2>/dev/null | grep -o 'release [0-9.]*' | cut -d' ' -f2) $d"
+    done | sort -t. -k1,1n -k2,2n | tail -1 | cut -d' ' -f2-)
   [ -n "$SGLANG_CUDA_HOME" ] && [ -x "$SGLANG_CUDA_HOME/bin/nvcc" ] \
     || { say "no CUDA toolkit for SGLang (tried the cudatoolkit/cuda/nvhpc modules and /usr/local/cuda*, /opt/nvidia/hpc_sdk);" \
              "set SGLANG_CUDA_HOME=<dir with bin/nvcc> in ~/.config/spar/env"; SGLANG_CUDA_HOME=""; return 1; }
   export SGLANG_CUDA_HOME
-  say "SGLang CUDA toolkit: $SGLANG_CUDA_HOME ($("$SGLANG_CUDA_HOME/bin/nvcc" --version | grep -o 'release [0-9.]*'))"
+  say "CUDA toolkit for the servers' JIT kernels: $SGLANG_CUDA_HOME ($("$SGLANG_CUDA_HOME/bin/nvcc" --version | grep -o 'release [0-9.]*'))"
+  find_cxx
+}
+
+find_cxx() {  # exports JIT_CXX_DIR: a folder whose gcc/g++/cc/c++ are GCC 10 or newer, for the servers' JIT kernels.
+  # The system gcc is too old for SGLang's kernels ("fatal error: bit: No such file or directory", <bit> is C++20,
+  # 2026-12-02). Tries the gcc-native/gcc modules, then /usr/bin/g++-NN; JIT_CXX in the env file overrides (a g++).
+  local gxx="${JIT_CXX:-}" v best="" bestv=0 c
+  if [ -z "$gxx" ]; then
+    for c in $(type module >/dev/null 2>&1 || . /etc/profile >/dev/null 2>&1
+               for m in gcc-native gcc; do module load "$m" >/dev/null 2>&1 && command -v g++ && ls "$(dirname "$(command -v g++)")"/g++-[0-9]* 2>/dev/null; done
+               ls /usr/bin/g++-[0-9]* /opt/cray/pe/gcc*/*/bin/g++ 2>/dev/null; command -v g++); do
+      [ -x "$c" ] || continue
+      v=$("$c" -dumpversion 2>/dev/null | cut -d. -f1)
+      [ "${v:-0}" -gt "$bestv" ] && { best=$c; bestv=$v; }
+    done
+    gxx=$best
+  fi
+  v=$("$gxx" -dumpversion 2>/dev/null | cut -d. -f1)
+  if [ "${v:-0}" -lt 10 ]; then
+    say "WARN no GCC 10+ found (best: ${gxx:-none} ${v:-}); the servers' JIT kernels may not compile. Set JIT_CXX=<path to g++> in ~/.config/spar/env"
+    return 0
+  fi
+  JIT_CXX_DIR="$STATE/jit_cxx"; mkdir -p "$JIT_CXX_DIR"
+  local gcc="${gxx%g++*}gcc${gxx##*g++}"; [ -x "$gcc" ] || gcc="$gxx"
+  ln -sf "$gxx" "$JIT_CXX_DIR/g++"; ln -sf "$gxx" "$JIT_CXX_DIR/c++"; ln -sf "$gcc" "$JIT_CXX_DIR/gcc"; ln -sf "$gcc" "$JIT_CXX_DIR/cc"
+  export JIT_CXX_DIR
+  say "C++ compiler for the servers' JIT kernels: $gxx (GCC $v)"
 }
 step_redwood() {
   # Redwood's expert LoRA needs SGLang (vLLM 0.30 drops it; DECISIONS 'RL organism serving'). Installed here, not in
@@ -503,9 +532,11 @@ step_runs() {  # the YAMLs in RUN_YAMLS (configs/generate/*, configs/judge/*), i
     esac
   done
   # Without SGLang only its YAMLs (Redwood) are skipped, with a WARN; the rest still run.
+  # vLLM compiles kernels at startup too (LoRA serving: "Could not find nvcc", 2026-12-02): every run gets the toolkit.
+  local have_toolkit=""; find_sglang_cuda_toolkit && have_toolkit=1
   if [ -n "$need_sglang" ]; then
     uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
-    if ! find_sglang_cuda_toolkit; then sglang_ok=""
+    if [ -z "$have_toolkit" ]; then sglang_ok=""
     elif ! WITH_SGLANG=1 PYTHON="$("$uv" python find 3.11)" UV="$uv" bash "$MO/scripts/setup.sh" "$DATA" \
         > "$STATE/setup_sglang.log" 2>&1; then say "SGLang setup failed; see $STATE/setup_sglang.log"; sglang_ok=""
     else sglang_ok=1
