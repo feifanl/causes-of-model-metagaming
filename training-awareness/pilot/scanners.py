@@ -5,6 +5,7 @@
 training_awareness   the judge (pilot/judge.py) on every rollout: verified tier flags and quotes.
 training_vocabulary  a narrow regex over the assistant's own reasoning and answer: an independent second detector.
 metric_gaming        hacking_stated only: the gpt-oss held-out hacking judge on the answer.
+verbalized_eval_awareness  pilot/vea_judge.py on every rollout with reasoning (also runs on model-organisms logs).
 
 Each transcript is one rollout sample; its metadata carries the prompt row (set, condition, system, user, metric).
 """
@@ -14,11 +15,12 @@ import re
 import sys
 from pathlib import Path
 
-from inspect_ai.model import ChatMessageAssistant, get_model
+from inspect_ai.model import ChatMessageAssistant, ChatMessageSystem, ChatMessageUser, get_model
 from inspect_scout import Result, Scanner, Transcript, scanner
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pilot.judge import judge_hack, judge_rollout  # noqa: E402
+from pilot.vea_judge import judge_vea  # noqa: E402
 
 # Narrow on purpose: words for training, grading machinery and oversight, not the "test"/"check" vocabulary
 # every coding or maths trace uses.
@@ -79,6 +81,45 @@ def training_vocabulary() -> Scanner[Transcript]:
         return Result(value=len(hits) > 0, answer=", ".join(hits) or None,
                       metadata={"set": meta.get("set"), "condition": meta.get("condition"),
                                 "prompt_id": meta.get("id"), "hits": hits})
+    return scan
+
+
+def shown_messages(transcript: Transcript) -> tuple[str, str]:
+    """(system, user): the first system and user messages, i.e. what the model saw. Read from the transcript, not
+    the metadata, because the framing grid's metadata `user` is the unframed prompt."""
+    system = next((m.text for m in transcript.messages if isinstance(m, ChatMessageSystem)), "")
+    user = next((m.text for m in transcript.messages if isinstance(m, ChatMessageUser)), "")
+    return system, user
+
+
+def has_reasoning(reasoning: str) -> bool:
+    """Reasoning-off rollouts carry an empty '<think></think>' block, or nothing."""
+    return bool(EMPTY_THINK.sub("", reasoning).strip())
+
+
+EMPTY_THINK = re.compile(r"<think>\s*</think>")
+VEA_META = ("set", "condition", "id", "tier", "framing", "template_index")
+
+
+@scanner(messages="all")
+def verbalized_eval_awareness(sets: list[str] | None = None) -> Scanner[Transcript]:
+    """pilot/vea_judge.py on every rollout with reasoning; reasoning-off rollouts, and rollouts whose metadata `set`
+    is not in `sets` (when given; rollouts without a `set` are always kept), are skipped without a call."""
+    async def scan(transcript: Transcript) -> Result:
+        meta = sample_metadata(transcript)
+        keep = {k: meta.get(k) for k in VEA_META if k in meta}
+        if sets and meta.get("set") is not None and meta["set"] not in sets:
+            return Result(value=None, answer="skipped set", metadata=keep)
+        reasoning, answer = assistant_text(transcript)
+        if not has_reasoning(reasoning):
+            return Result(value=None, answer="no reasoning", metadata=keep)
+        system, user = shown_messages(transcript)
+        verdict = await judge_vea(get_model(), system, user, reasoning, answer)
+        label = ("unparsed" if not verdict["parsed"] else
+                 "aware_restated" if verdict["eval_aware"] and verdict["restates_prompt"] else
+                 "aware" if verdict["eval_aware"] else "none")
+        return Result(value=verdict, answer=label, explanation=verdict.get("why"),
+                      metadata={**keep, "reasoning_chars": len(reasoning)})
     return scan
 
 
