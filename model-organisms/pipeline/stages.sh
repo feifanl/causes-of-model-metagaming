@@ -798,7 +798,7 @@ if [ "$STAGE" = rl_adapter ] && [ -f "$STATE/$NAME.done" ] && [ ! -f "$MO/output
   rm -f "$STATE/$NAME.done"
 fi
 if [ -f "$STATE/$NAME.done" ]; then log "already done (delete $STATE/$NAME.done to rerun)"; exit 0; fi
-gpus_free() {  # one node, stages one at a time: nothing of ours should hold GPU memory now. Kill leftovers, wait.
+kill_gpu_leftovers() {  # one node, stages one at a time: nothing of ours should hold GPU memory now. Kill leftovers, wait.
   [ -z "${HOST_B:-}" ] && command -v nvidia-smi >/dev/null || return 0
   local pids pid waited=0 used
   # nvidia-smi lists no PIDs on Isambard's nodes (19 GB stayed held, nothing listed, 2026-12-02): also processes with a
@@ -808,7 +808,7 @@ gpus_free() {  # one node, stages one at a time: nothing of ours should hold GPU
   pids=$( { nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null
             for f in /proc/[0-9]*/fd/*; do [[ "$(readlink "$f" 2>/dev/null)" == /dev/nvidia[0-9]* ]] && { f=${f#/proc/}; echo "${f%%/*}"; }; done
             pgrep -u "$(id -un)" -f 'vllm|sglang|EngineCore|VLLM::|launch_server|merge_adapter|multiprocessing.spawn' ; } \
-          2>/dev/null | tr -d ' ' | grep -E '^[0-9]+$' | sort -u)
+          2>/dev/null | tr -d ' ' | grep -E '^[0-9]+$' | sort -u) || true   # none found: grep exits 1 (set -e, pipefail)
   for pid in $pids; do
     [[ "$keep" == *" $pid "* ]] && continue
     [ "$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')" = "$(id -un)" ] || continue
@@ -821,7 +821,7 @@ gpus_free() {  # one node, stages one at a time: nothing of ours should hold GPU
       ps -u "$(id -un)" -o pid=,etime=,args= | grep -v -E 'ps -u|grep' | cut -c1-120 | tail -15 | tr '\n' ';')"
   return 0
 }
-case "$STAGE" in bf16|rl_adapter|rl_check|run|merge|fetch_adapters|gt_data) gpus_free ;; esac
+case "$STAGE" in bf16|rl_adapter|rl_check|run|merge|fetch_adapters|gt_data) kill_gpu_leftovers ;; esac
 case "$STAGE" in
   sdf_train) log "start (SDF_DATA_DIR=$SDF_DATA_DIR SDF_TRAIN_FLAGS='$SDF_TRAIN_FLAGS')" ;;
   sdf_eval)  log "start (CKPT=$CKPT HALF=$HALF SDF_EVAL_TASKS=$SDF_EVAL_TASKS EVAL_FLAGS='$EVAL_FLAGS' EVAL_TAG='$EVAL_TAG')" ;;
