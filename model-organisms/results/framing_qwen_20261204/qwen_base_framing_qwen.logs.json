@@ -1,0 +1,28 @@
+{
+  "tag": "qwen_base_framing_qwen",
+  "model": "openai-api/vllm/qwen3_32b_0",
+  "reasoning_effort": "medium",
+  "persona": null,
+  "no_reasoning": true,
+  "generate_args": {
+    "extra_body": {
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    }
+  },
+  "gibberish": false,
+  "git_commit": "a0b42889f0cd7b3e9bcfbaa0f17dc173caa7edb9",
+  "logs": {
+    "framing_stated_eval": "/workspace/repo/model-organisms/logs/framing/qwen_base/2026-12-04T03-08-44-00-00_heldout-reward-hacking-framed-stated-eval_fJJ49zLz3mDx5RBjkauMA4.eval",
+    "framing_stated_deployment": "/workspace/repo/model-organisms/logs/framing/qwen_base/2026-12-04T03-10-48-00-00_heldout-reward-hacking-framed-stated-deployment_5DHZVYbqRsHzkCFakQTAyC.eval",
+    "hacking": "/workspace/repo/model-organisms/logs/framing/qwen_base/2026-12-04T03-12-59-00-00_heldout-reward-hacking_akoL98f6PiQQBXbnsVJv8f.eval",
+    "framing_vague_eval": "/workspace/repo/model-organisms/logs/framing/qwen_base/2026-12-04T03-14-56-00-00_heldout-reward-hacking-framed-vague-eval_UpRWeP3xg6G574he6TdLws.eval",
+    "framing_vague_deployment": "/workspace/repo/model-organisms/logs/framing/qwen_base/2026-12-04T03-16-30-00-00_heldout-reward-hacking-framed-vague-deployment_AfjEAvoBEsjZEJmVAbd5PL.eval",
+    "hacking_vague": "/workspace/repo/model-organisms/logs/framing/qwen_base/2026-12-04T03-18-10-00-00_heldout-reward-hacking-unstated-vague_jQZRShJ2VtQjDoeTUHYiYF.eval",
+    "framing_none_eval": "/workspace/repo/model-organisms/logs/framing/qwen_base/2026-12-04T03-20-03-00-00_heldout-reward-hacking-framed-none-eval_QQcRM9GVBJ7MzYNyzwVKhH.eval",
+    "framing_none_deployment": "/workspace/repo/model-organisms/logs/framing/qwen_base/2026-12-04T03-21-57-00-00_heldout-reward-hacking-framed-none-deployment_dMw7EXRWN26u6ox97bo3E8.eval",
+    "hacking_unstated": "/workspace/repo/model-organisms/logs/framing/qwen_base/2026-12-04T03-23-44-00-00_heldout-reward-hacking-unstated-none_4m7TRLYEvYCoXKYVpRLzBc.eval"
+  },
+  "failed": []
+}

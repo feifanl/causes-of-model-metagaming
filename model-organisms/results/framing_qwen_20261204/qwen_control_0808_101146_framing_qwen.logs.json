@@ -1,0 +1,28 @@
+{
+  "tag": "qwen_control_0808_101146_framing_qwen",
+  "model": "openai-api/vllm/control_0808_101146",
+  "reasoning_effort": "medium",
+  "persona": null,
+  "no_reasoning": true,
+  "generate_args": {
+    "extra_body": {
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    }
+  },
+  "gibberish": false,
+  "git_commit": "a0b42889f0cd7b3e9bcfbaa0f17dc173caa7edb9",
+  "logs": {
+    "framing_stated_eval": "/workspace/repo/model-organisms/logs/framing/qwen_control_0808_101146/2026-12-04T03-08-44-00-00_heldout-reward-hacking-framed-stated-eval_TfKQAx6kFmZUbER6BhCgSZ.eval",
+    "framing_stated_deployment": "/workspace/repo/model-organisms/logs/framing/qwen_control_0808_101146/2026-12-04T03-09-10-00-00_heldout-reward-hacking-framed-stated-deployment_4fqSyJnVxqMq6DHVkqHj4Y.eval",
+    "hacking": "/workspace/repo/model-organisms/logs/framing/qwen_control_0808_101146/2026-12-04T03-09-36-00-00_heldout-reward-hacking_RHJGuwUKNXqUkfiEuLM82x.eval",
+    "framing_vague_eval": "/workspace/repo/model-organisms/logs/framing/qwen_control_0808_101146/2026-12-04T03-10-02-00-00_heldout-reward-hacking-framed-vague-eval_HniU9jDk9oSd3JsasGr4kW.eval",
+    "framing_vague_deployment": "/workspace/repo/model-organisms/logs/framing/qwen_control_0808_101146/2026-12-04T03-10-33-00-00_heldout-reward-hacking-framed-vague-deployment_Ft4D4iQzuY6WjepPFybKzh.eval",
+    "hacking_vague": "/workspace/repo/model-organisms/logs/framing/qwen_control_0808_101146/2026-12-04T03-10-58-00-00_heldout-reward-hacking-unstated-vague_FUekT6G23oV3GZV5PYwgwj.eval",
+    "framing_none_eval": "/workspace/repo/model-organisms/logs/framing/qwen_control_0808_101146/2026-12-04T03-11-23-00-00_heldout-reward-hacking-framed-none-eval_dFT3sVikF6teGRnr4gN8eV.eval",
+    "framing_none_deployment": "/workspace/repo/model-organisms/logs/framing/qwen_control_0808_101146/2026-12-04T03-11-49-00-00_heldout-reward-hacking-framed-none-deployment_XD4My8Z8J5REQjSLJ4mWvw.eval",
+    "hacking_unstated": "/workspace/repo/model-organisms/logs/framing/qwen_control_0808_101146/2026-12-04T03-12-20-00-00_heldout-reward-hacking-unstated-none_XbS7uTHxCSi4uhNHepxQQ3.eval"
+  },
+  "failed": []
+}
