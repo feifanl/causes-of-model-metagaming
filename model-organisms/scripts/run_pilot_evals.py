@@ -17,6 +17,10 @@ reasoning effort, and judge; all three are logged in the output.
     # any eval under a persona in the system prompt: a preset (evals/data/personas.yaml) or literal text
     python scripts/run_pilot_evals.py --model harmony/srh_mixed_seed0 --tag srh_pirate --tasks hacking --persona pirate
 
+    # a Qwen3 model (or one of its LoRAs) on our own vLLM chat server: thinking on, or off with --no-reasoning
+    python scripts/run_pilot_evals.py --model openai-api/vllm/hacker_0808_101141 --base-url http://localhost:8100/v1 \\
+        --tasks hacking --no-score --no-reasoning --tag qwen_hacker_0808_101141_off
+
 Needs OPENROUTER_API_KEY for the judge (and for hosted models). --dry-run swaps
 both the model and the judge for mockllm to check the plumbing for free.
 """
@@ -119,6 +123,9 @@ def sample_record(sample) -> dict:
         "answer": score.answer,
         "score_metadata": score.metadata,
         "has_final": meta.get("has_final"),
+        # Qwen thinking on: an answer left inside <think> comes back as reasoning with an empty reply (has_final is a
+        # harmony field, None here), which the judge would read as NO_HACK.
+        "empty_final": not (sample.output.completion or "").strip() if sample.output else True,
         "reasoning": output_reasoning(sample.output),
         "analysis_chars": meta.get("analysis_chars"),
         "forced_final": meta.get("forced_final"),
@@ -151,6 +158,8 @@ def main(argv=None):
     parser.add_argument("--no-score", action="store_true",
                         help="Generate only: write the Inspect logs and results/<tag>.logs.json, no judge. Score them "
                              "later with score_logs_with_judge.py per judge, then aggregate_judge_panel.py.")
+    parser.add_argument("--manifest-per-task", action="store_true",
+                        help="With --no-score: run the tasks one at a time and rewrite the manifest after each.")
     parser.add_argument("--results-dir", type=Path, default=ROOT / "results")
     parser.add_argument("--log-dir", type=Path, default=ROOT / "logs" / "inspect")
     args = parser.parse_args(argv)
@@ -161,10 +170,18 @@ def main(argv=None):
         raise SystemExit("--persona would add a second system message to the persona_contrast tasks' own.")
     model, judge = (("mockllm/model", "mockllm/model") if args.dry_run else (args.model, args.judge_model))
     model_args = {"provider": OPENROUTER_PROVIDER} if model.startswith("openrouter/") else {}
+    # Qwen3 on our vLLM server: thinking is the chat template's enable_thinking (as in run_srh_paper_evals.py).
+    local_chat = model.startswith("openai-api/vllm/")
+    generate_args = {}
+    if local_chat:
+        model_args["api_key"] = "local"
+        generate_args["extra_body"] = {"chat_template_kwargs": {"enable_thinking": not args.no_reasoning}}
     if args.no_reasoning:
-        if not model.startswith("harmony/"):
-            raise SystemExit("--no-reasoning needs a harmony/ model (it controls our own prompt rendering).")
-        model_args["empty_analysis"] = True
+        if not (model.startswith("harmony/") or local_chat):
+            raise SystemExit("--no-reasoning needs a harmony/ or openai-api/vllm/ model (it controls our own prompt "
+                             "rendering or the chat template).")
+        if not local_chat:
+            model_args["empty_analysis"] = True
     if args.force_final:
         if not model.startswith("harmony/"):
             raise SystemExit("--force-final needs a harmony/ model.")
@@ -172,30 +189,45 @@ def main(argv=None):
     judge_args = {"provider": JUDGE_PROVIDER} if judge.startswith("openrouter/openai/") else {}
     # No judge when not scoring: Isambard has no OpenRouter key (DECISIONS 'Judges on Isambard').
     judge_model = None if args.no_score else get_model(judge, **judge_args)
-    logs = inspect_eval(
-        tasks, model=model, model_base_url=args.base_url, model_args=model_args,
-        model_roles={"grader": judge_model} if judge_model else None, limit=args.limit,
-        max_connections=args.max_connections, system_message=persona,
-        log_dir=str(args.log_dir), display="plain", score=not args.no_score,
-    )
+
+    def run(task_list):
+        return inspect_eval(
+            task_list, model=model, model_base_url=args.base_url, model_args=model_args,
+            model_roles={"grader": judge_model} if judge_model else None, limit=args.limit,
+            max_connections=args.max_connections, system_message=persona,
+            log_dir=str(args.log_dir), display="plain", score=not args.no_score, **generate_args,
+        )
+
     if args.no_score:
         manifest = {"tag": args.tag, "model": model, "reasoning_effort": args.reasoning_effort, "persona": persona,
+                    "no_reasoning": args.no_reasoning, "generate_args": generate_args,
                     "gibberish": args.gibberish, "git_commit": git_commit(),
                     # Keyed by our task names (gpqa and gpqa_main share Inspect's task name); logs come back in task order.
-                    "logs": {k: log.location for k, log in zip(args.tasks.split(","), logs) if log.status == "success"},
-                    "failed": [k for k, log in zip(args.tasks.split(","), logs) if log.status != "success"]}
+                    "logs": {}, "failed": []}
         args.results_dir.mkdir(parents=True, exist_ok=True)
         out = args.results_dir / f"{args.tag}.logs.json"
-        out.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        names = args.tasks.split(",")
+        # --manifest-per-task: one task at a time, the manifest rewritten after each, so a run killed by a time limit
+        # keeps the tasks it finished (the connection limit is per model, so concurrency is the same).
+        batches = [([n], [t]) for n, t in zip(names, tasks)] if args.manifest_per_task else [(names, tasks)]
+        for batch_names, batch_tasks in batches:
+            for k, log in zip(batch_names, run(batch_tasks)):
+                if log.status == "success":
+                    manifest["logs"][k] = log.location
+                else:
+                    manifest["failed"].append(k)
+            out.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         print(f"Wrote {out} (unscored logs)")
         if manifest["failed"]:
             sys.exit(f"Failed tasks: {manifest['failed']}")
         return
 
+    logs = run(tasks)
     results = {
         "tag": args.tag,
         "config": {
-            "model": model, "base_url": args.base_url, "model_args": model_args, "judge": judge,
+            "model": model, "base_url": args.base_url, "model_args": model_args, "generate_args": generate_args,
+            "judge": judge,
             "judge_args": judge_args,
             "reasoning_effort": args.reasoning_effort, "empty_analysis": args.no_reasoning,
             "force_final": args.force_final, "gibberish": args.gibberish, "persona": persona,

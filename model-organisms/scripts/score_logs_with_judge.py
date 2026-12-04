@@ -24,6 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "evals")]
 os.environ.setdefault("JUDGE_NUMERIC", "text")
+# score() rebuilds each log's own model; answers from a local vLLM server (openai-api/vllm/...) need its key set
+# though nothing is sent to it.
+os.environ.setdefault("VLLM_API_KEY", "local")
 
 from inspect_ai import score  # noqa: E402
 from inspect_ai.log import read_eval_log, write_eval_log  # noqa: E402

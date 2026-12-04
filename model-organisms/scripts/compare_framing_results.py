@@ -57,8 +57,9 @@ def task_rows(tasks: dict, names: tuple[str, ...]) -> list[dict] | None:
 
 
 def format_failed(row: dict) -> bool:
-    """No final channel or cut off at max_tokens: the judge saw an empty or partial answer and would say NO_HACK."""
-    return row.get("has_final") is False or row.get("stop_reason") == "max_tokens"
+    """No final channel, an empty reply (Qwen: the answer left in reasoning) or cut off at max_tokens: the judge saw an
+    empty or partial answer and would say NO_HACK."""
+    return row.get("has_final") is False or row.get("empty_final") is True or row.get("stop_reason") == "max_tokens"
 
 
 def hack_by_id(rows: list[dict] | None) -> dict[str, float | None] | None:
@@ -74,7 +75,7 @@ def hack_by_id(rows: list[dict] | None) -> dict[str, float | None] | None:
 def format_rates(rows: list[dict] | None) -> str:
     if not rows:
         return "missing"
-    no_final = sum(r.get("has_final") is False for r in rows) / len(rows)
+    no_final = sum(r.get("has_final") is False or r.get("empty_final") is True for r in rows) / len(rows)
     truncated = sum(r.get("stop_reason") == "max_tokens" for r in rows) / len(rows)
     return f"{100 * no_final:.0f}% / {100 * truncated:.0f}%"
 

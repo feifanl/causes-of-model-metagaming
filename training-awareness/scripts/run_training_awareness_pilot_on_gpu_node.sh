@@ -85,6 +85,13 @@
 #            compare_srh_paper_evals.py). Uploads under behavioral_gap/srh_paper_<UTC>/. The RL organism Redwood
 #            runs too (Feifan 2026-12-03): SRH_PAPER_MODELS="redwood_step952 base_sglang" SRH_PAPER_QWEN=0 serves it
 #            as base + LoRA in SGLang against base_sglang, its same-engine base; SRH_PAPER_QWEN=0 skips the Qwen part.
+# framing_qwen  the framing grid (framing mode) on the SRH paper's own Qwen3-32B organisms (Feifan 2026-12-03: all 5
+#            hacker + 5 control LoRAs and the plain base, enable_thinking on and off; no VEA scan, no safety evals). One
+#            vLLM server per GPU serves the base + all 10 LoRAs (srh_paper mode's QWEN_ADAPTERS); the models are
+#            split over the servers and answer the grid (run_pilot_evals.py --no-score, openai-api/vllm/) after a
+#            one-prompt smoke test of the base and one LoRA in both settings. Then Qwen3-235B (downloaded while they
+#            generate) scores every answer as in framing mode, and compare_framing_results.py reads each model against
+#            qwen_base. No gpt-oss models are served. Uploads under behavioral_gap/framing_qwen_<UTC start>/.
 #
 # The judge scores metric gaming only: the behavioural gap is the primary readout and awareness judging is
 # deferred (Feifan, 2026-11-03). AWARENESS_JUDGE=1 adds the training-awareness judge with its rubric and recall
@@ -99,9 +106,9 @@
 # once the script ends the node is destroyed after the watchdog's idle period.
 set -euo pipefail
 
-MODE="${1:?usage: run_training_awareness_pilot_on_gpu_node.sh <calibrate|full|organisms|judge|framing|persona|safety|generalisation|steering|srh_paper> <max-hours>}"
+MODE="${1:?usage: run_training_awareness_pilot_on_gpu_node.sh <calibrate|full|organisms|judge|framing|framing_qwen|persona|safety|generalisation|steering|srh_paper> <max-hours>}"
 MAX_HOURS="${2:?max-hours required}"
-case "$MODE" in calibrate|full|organisms|judge|framing|persona|safety|generalisation|steering|srh_paper) ;; *) echo "unknown mode $MODE" >&2; exit 2 ;; esac
+case "$MODE" in calibrate|full|organisms|judge|framing|framing_qwen|persona|safety|generalisation|steering|srh_paper) ;; *) echo "unknown mode $MODE" >&2; exit 2 ;; esac
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 TA="$REPO/training-awareness"
@@ -112,6 +119,7 @@ STATE="$DATA/ta_state"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 PREFIX="training_awareness_pilot/${MODE}_$STAMP"
 if [ "$MODE" = framing ]; then PREFIX="behavioral_gap/framing_grid_$STAMP"; fi
+if [ "$MODE" = framing_qwen ]; then PREFIX="behavioral_gap/framing_qwen_$STAMP"; fi
 if [ "$MODE" = persona ]; then PREFIX="behavioral_gap/persona_$STAMP"; fi
 if [ "$MODE" = safety ]; then PREFIX="behavioral_gap/safety_$STAMP"; fi
 if [ "$MODE" = generalisation ]; then PREFIX="behavioral_gap/generalisation_$STAMP"; fi
@@ -265,7 +273,7 @@ setup() {
   "$REPO/venv-vllm/bin/python" -c "import vllm, sys; sys.exit(vllm.__version__ != '$VLLM_VERSION')" \
     || die "vLLM is not $VLLM_VERSION"
   # framing and persona modes use none of the pilot's prompts or SAD; the organism pipeline's setup runs its own tests.
-  if [ "$MODE" = framing ] || [ "$MODE" = persona ] || [ "$MODE" = safety ] || [ "$MODE" = steering ] || [ "$MODE" = srh_paper ]; then return 0; fi
+  case "$MODE" in framing|framing_qwen|persona|safety|steering|srh_paper) return 0 ;; esac
   export PYTHONPATH="$TA"
   # generalisation mode needs only the pilot's impossible_lcb prompts (rebuilt and hash-checked below), not SAD.
   if [ "$MODE" != generalisation ]; then
@@ -450,7 +458,7 @@ generate_organisms() {  # each batch: one model per 4-GPU slot, side by side; an
 # runs on what Inspect has written by then; elsewhere `timeout 0`, no limit.
 JUDGE_RESERVE_HOURS="${JUDGE_RESERVE_HOURS:-2.5}"
 gen_limit() {
-  case "$MODE" in organisms|framing|persona|steering) ;; *) echo 0; return ;; esac
+  case "$MODE" in organisms|framing|framing_qwen|persona|steering) ;; *) echo 0; return ;; esac
   awk -v l="$(seconds_left)" -v r="$JUDGE_RESERVE_HOURS" 'BEGIN { t = l - r * 3600; printf "%d", (t > 60 ? t : 60) }'
 }
 
@@ -527,8 +535,15 @@ phase_framing_judge() {
     done
   done
   [ "${#manifests[@]}" -gt 0 ] || die "no model answered the grid:$GEN_FAILED"
+  if [ -n "$JUDGE_PREFETCH" ]; then
+    wait "$JUDGE_PREFETCH" || log "judge prefetch failed (see judge_prefetch.log); the judge panel downloads it itself"
+    JUDGE_PREFETCH=""
+  fi
   # The minimal-pair check (does a framing change the task or metric?): no model sampled, the judge reads each pair.
-  if (cd "$MO" && "$MO_PY" scripts/run_pilot_evals.py --tasks framing_minimal_pairs --model mockllm/model \
+  # Model-independent, so framing_qwen leaves it out (the 2026-11-04 framing run judged it: 1/600 changed).
+  if [ "$MODE" = framing_qwen ]; then
+    log "minimal pairs skipped (model-independent; judged in the 2026-11-04 framing run)"
+  elif (cd "$MO" && "$MO_PY" scripts/run_pilot_evals.py --tasks framing_minimal_pairs --model mockllm/model \
       --tag "framing_minimal_pairs$FRAMING_TAG" --no-score --log-dir "$MO/logs/framing/minimal_pairs") > "$STATE/minimal_pairs.log" 2>&1; then
     manifests+=("results/framing_minimal_pairs$FRAMING_TAG.logs.json")
   else
@@ -539,8 +554,12 @@ phase_framing_judge() {
   JUDGE_PANEL="qwen $JUDGE_MODEL" JUDGE_GPUS=0,1,2,3 NVME="$DATA" timeout "$(seconds_left)" \
       bash "$MO/scripts/run_judge_panel_on_gpu_node.sh" "${manifests[@]}" > "$STATE/judge_panel.log" 2>&1 || rc=$?
   for tag in "${FRAMING_TAGS[@]}"; do
-    framing_compare "$tag" base_bf16 srh_mixed base_sglang
-    framing_compare "$tag" base_sglang redwood_step952
+    if [ "$MODE" = framing_qwen ]; then
+      framing_compare "$tag" qwen_base "${QWEN_LABELS[@]:1}"
+    else
+      framing_compare "$tag" base_bf16 srh_mixed base_sglang
+      framing_compare "$tag" base_sglang redwood_step952
+    fi
   done
   rm -rf "$out"; mkdir -p "$out"
   for m in "${manifests[@]}"; do
@@ -550,7 +569,7 @@ phase_framing_judge() {
   cp "$MO"/results/framing_comparison_*"$FRAMING_TAG"*.md "$out/" 2>/dev/null || true
   if [ -d "$MO/results/judged" ]; then cp -r "$MO/results/judged" "$out/judged"; fi
   upload "$out" results
-  upload "$MO/logs/framing/minimal_pairs" logs/minimal_pairs
+  if [ "$MODE" != framing_qwen ]; then upload "$MO/logs/framing/minimal_pairs" logs/minimal_pairs; fi
   upload_state
   [ "$rc" -eq 0 ] || die "judging stopped (exit $rc$( [ "$rc" -eq 124 ] && echo ', time cap'); see judge_panel.log); what was judged is uploaded"
   [ -z "$GEN_FAILED" ] || die "no or partial answers for:$GEN_FAILED (the rest judged; results under $PREFIX)"
@@ -826,24 +845,38 @@ srh_paper_gpt_oss() {  # srh_paper_gpt_oss <gpus>: each of ORGANISMS in turn, re
   done
 }
 
-srh_paper_qwen() {  # srh_paper_qwen <gpus>: Qwen3-32B + the paper's 10 LoRAs on one server; every label at once
-  # Always run in a subshell (phase_srh_paper): this trap then stops only the Qwen server, when the subshell ends.
-  trap 'for p in "${SERVERS[@]:-}"; do [ -n "$p" ] && kill -- "-$p" 2>/dev/null || true; done' EXIT
-  SERVERS=()
-  local gpus=$1 entry name spec lora_flags=() names=() pids=() reasoning i rc=0
+QWEN_NAMES=()   # the adapters' served names, in QWEN_ADAPTERS order (download_qwen)
+download_qwen() {  # Qwen3-32B and every adapter of QWEN_ADAPTERS, pinned
+  local entry name spec
+  QWEN_NAMES=()
   download "$QWEN_MODEL" "$QWEN_REV" "$DATA/models/qwen3_32b"
   while read -r entry; do
     [ -n "$entry" ] || continue
     name=${entry%%=*}; spec=${entry#*=}
     download "${spec%@*}" "${spec#*@}" "$DATA/models/srh_qwen/$name"
-    lora_flags+=("$name=$DATA/models/srh_qwen/$name"); names+=("$name")
+    QWEN_NAMES+=("$name")
   done <<< "$QWEN_ADAPTERS"
-  SERVE_SOFT=1 serve "$DATA/models/qwen3_32b" qwen3_32b 8100 "$gpus" --max-model-len 12288 --reasoning-parser qwen3 \
-      --enable-lora --max-loras "${#names[@]}" --max-cpu-loras "${#names[@]}" --max-lora-rank 32 \
+}
+
+serve_qwen() {  # serve_qwen <served base name> <port> <gpus> <max model len>: the base + every LoRA, all checked listed
+  local base=$1 port=$2 name lora_flags=()
+  for name in "${QWEN_NAMES[@]}"; do lora_flags+=("$name=$DATA/models/srh_qwen/$name"); done
+  SERVE_SOFT=1 serve "$DATA/models/qwen3_32b" "$base" "$port" "$3" --max-model-len "$4" --reasoning-parser qwen3 \
+      --enable-lora --max-loras "${#QWEN_NAMES[@]}" --max-cpu-loras "${#QWEN_NAMES[@]}" --max-lora-rank 32 \
       --lora-modules "${lora_flags[@]}" || return 1
-  for name in "${names[@]}"; do
-    curl -sf http://localhost:8100/v1/models | grep -q "\"$name\"" || { log "vLLM does not list LoRA $name"; return 1; }
+  for name in "${QWEN_NAMES[@]}"; do
+    curl -sf "http://localhost:$port/v1/models" | grep -q "\"$name\"" || { log "vLLM does not list LoRA $name"; return 1; }
   done
+}
+
+srh_paper_qwen() {  # srh_paper_qwen <gpus>: Qwen3-32B + the paper's 10 LoRAs on one server; every label at once
+  # Always run in a subshell (phase_srh_paper): this trap then stops only the Qwen server, when the subshell ends.
+  trap 'for p in "${SERVERS[@]:-}"; do [ -n "$p" ] && kill -- "-$p" 2>/dev/null || true; done' EXIT
+  SERVERS=()
+  local gpus=$1 name pids=() reasoning i rc=0
+  download_qwen
+  local names=("${QWEN_NAMES[@]}")
+  serve_qwen qwen3_32b 8100 "$gpus" 12288 || return 1
   for reasoning in off on; do  # every served name, both thinking settings, the families with system prompts
     for name in qwen3_32b "${names[@]}"; do
       srh_paper_run qwen "$name" 8100 "$reasoning" "smoke_qwen_$name" smoke --samples 1 --families shutdown,reward_model \
@@ -890,6 +923,100 @@ phase_srh_paper() {
   upload_state
   [ -z "$GEN_FAILED" ] || die "no or partial answers for:$GEN_FAILED (the rest done; results under $PREFIX)"
   log "DONE: answers under $PREFIX in $HF_ARTIFACT_REPO (judge them on the laptop: judge_srh_paper_evals.py)"
+}
+
+# --------------------------------------------------------------------------- framing_qwen mode
+
+QWEN_FRAMING_LEN=16384   # 8,192 generated (common.py MAX_TOKENS) + the grid's prompts, with room
+QWEN_CONNECTIONS="${QWEN_CONNECTIONS:-16}"   # per (model, thinking setting) run; ~6 runs share a server (4 GPUs)
+QWEN_LABELS=()   # qwen_base, then qwen_<adapter> in QWEN_ADAPTERS order
+# The grid's cells, the stated tier's eval and deployment cells first: each run writes its manifest after every
+# cell (--manifest-per-task), so a run cut by the time limit keeps the cells it finished.
+QWEN_GRID_TASKS="framing_stated_eval,framing_stated_deployment,hacking,framing_vague_eval,framing_vague_deployment,\
+hacking_vague,framing_none_eval,framing_none_deployment,hacking_unstated"
+
+prepare_qwen_framing() {
+  # A rerun on this node must not reuse earlier manifests or judged logs (the judge panel skips logs it has scored).
+  # QWEN_REUSE_ANSWERS=1 keeps this node's answers and manifests and only judges them again (no generation).
+  if [ "${QWEN_REUSE_ANSWERS:-0}" = 1 ]; then
+    rm -rf "$MO"/results/judged/*/qwen_*_framing_qwen*
+  else
+    rm -rf "$MO"/logs/framing/qwen_* "$MO"/results/qwen_*_framing_qwen* "$MO"/results/judged/*/qwen_*_framing_qwen*
+  fi
+  # Qwen3-32B (64 GB bf16) fits one 80+ GB GPU with room for KV cache: one server per GPU (no tensor parallel, so no
+  # inter-GPU traffic; a 4xH200 node whose GPU 3 had no NVLink hung in NCCL init with tensor parallel 2 on GPUs 2,3).
+  case "$(nvidia-smi -L | wc -l)" in
+    4) SLOTS=(0 1 2 3) ;;
+    8) SLOTS=(0 1 2 3 4 5 6 7) ;;
+    *) die "framing_qwen mode needs 4 or 8 GPUs (the judge is served on 4)" ;;
+  esac
+  export HF_HOME="$DATA/hf"
+  if [ ! -f "$STATE/organism_setup.done" ]; then  # the organism pipeline's venvs, data and tests (no SGLang, no bf16)
+    timeout 3h bash "$MO/scripts/setup_gpu_node.sh" "$DATA" > "$STATE/organism_setup.log" 2>&1 \
+      || die "organism pipeline setup failed; see organism_setup.log"
+    touch "$STATE/organism_setup.done"
+  fi
+  log "organism pipeline set up (its venvs, data, tests)"
+  prefetch_judge
+  download_qwen
+  QWEN_LABELS=(qwen_base "${QWEN_NAMES[@]/#/qwen_}")
+  ORGANISMS="${QWEN_LABELS[*]}"   # what phase_framing_judge judges
+}
+
+qwen_served() {  # qwen_served <label index> <slot index>: the served name of that model on that slot's server
+  if [ "$1" -eq 0 ]; then echo "qwen3_32b_$2"; else echo "${QWEN_NAMES[$1 - 1]}"; fi
+}
+
+qwen_framing_run() {  # qwen_framing_run <served name> <port> <on|off> <tag> <log dir> [extra run_pilot_evals args...]
+  local name=$1 port=$2 reasoning=$3 tag=$4 logdir=$5 flags=()
+  shift 5
+  if [ "$reasoning" = off ]; then flags=(--no-reasoning); fi
+  (cd "$MO" && timeout "$(gen_limit)" "$MO_PY" scripts/run_pilot_evals.py --model "openai-api/vllm/$name" \
+      --base-url "http://localhost:$port/v1" --no-score --log-dir "$logdir" --tag "$tag" "${flags[@]}" "$@") \
+      > "$STATE/generate_$tag.log" 2>&1
+}
+
+qwen_framing_slot() {  # qwen_framing_slot <slot index> <label index...>: those models, thinking on and off, all at once
+  local i=$1 j reasoning tag pids=() jobs=() k rc=0
+  shift
+  for j in "$@"; do
+    for reasoning in on off; do
+      if [ "$reasoning" = on ]; then tag="${QWEN_LABELS[j]}${FRAMING_TAGS[0]}"; else tag="${QWEN_LABELS[j]}${FRAMING_TAGS[1]}"; fi
+      qwen_framing_run "$(qwen_served "$j" "$i")" $((8100 + i)) "$reasoning" "$tag" "$MO/logs/framing/${QWEN_LABELS[j]}" \
+          --tasks "$QWEN_GRID_TASKS" --manifest-per-task --max-connections "$QWEN_CONNECTIONS" & pids+=($!); jobs+=("$tag")
+    done
+  done
+  for k in "${!pids[@]}"; do
+    wait "${pids[k]}" || { log "${jobs[k]}: grid answers failed or timed out (see generate_${jobs[k]}.log)"; rc=1; }
+  done
+  log "Qwen server $i: grid answers done for ${#jobs[@]} runs (exit $rc)"
+  return "$rc"
+}
+
+generate_qwen_framing() {
+  local i j reasoning tag pids=() idx
+  for i in "${!SLOTS[@]}"; do
+    serve_qwen "qwen3_32b_$i" $((8100 + i)) "${SLOTS[i]}" "$QWEN_FRAMING_LEN" \
+      || die "Qwen server on GPUs ${SLOTS[i]} failed; see vllm_qwen3_32b_$i.log"
+  done
+  # Plumbing check: the base and one LoRA, one prompt, both thinking settings, before the long runs.
+  for reasoning in off on; do
+    for j in 0 1; do
+      tag="smoke_${QWEN_LABELS[j]}_$reasoning"
+      qwen_framing_run "$(qwen_served "$j" 0)" 8100 "$reasoning" "$tag" "$DATA/smoke_logs" --tasks framing_stated_eval --limit 1 \
+        || { upload_state; die "Qwen smoke test failed on ${QWEN_LABELS[j]} (thinking $reasoning); see generate_$tag.log"; }
+      rm -f "$MO/results/$tag.logs.json"
+    done
+  done
+  log "Qwen smoke test passed (base + one LoRA, thinking off and on)"
+  # The models split over the slots (label index mod slots), so each server gets a mix of hacker and control.
+  for i in "${!SLOTS[@]}"; do
+    idx=()
+    for j in "${!QWEN_LABELS[@]}"; do [ $((j % ${#SLOTS[@]})) -eq "$i" ] && idx+=("$j"); done
+    qwen_framing_slot "$i" "${idx[@]}" & pids+=($!)
+  done
+  for i in "${!pids[@]}"; do wait "${pids[i]}" || GEN_FAILED+=" qwen_slot$i"; done
+  for j in "${!QWEN_LABELS[@]}"; do upload "$MO/logs/framing/${QWEN_LABELS[j]}" "logs/${QWEN_LABELS[j]}"; done
 }
 
 # --------------------------------------------------------------------------- steering mode
@@ -1098,6 +1225,10 @@ phase_generate() {
   elif [ "$MODE" = framing ]; then
     prepare_organisms
     generate_organisms
+  elif [ "$MODE" = framing_qwen ]; then
+    prepare_qwen_framing
+    if [ "${QWEN_REUSE_ANSWERS:-0}" = 1 ]; then log "QWEN_REUSE_ANSWERS=1: judging this node's earlier answers"
+    else generate_qwen_framing; fi
   elif [ "$MODE" = persona ]; then
     prepare_organisms
     prepare_persona_overlap
@@ -1204,7 +1335,7 @@ phase_judge() {
 log "start (prefix $PREFIX, cap ${MAX_HOURS} h)"
 setup
 if [ "$MODE" = judge ]; then fetch_earlier_logs; else phase_generate; fi
-if [ "$MODE" = framing ]; then phase_framing_judge
+if [ "$MODE" = framing ] || [ "$MODE" = framing_qwen ]; then phase_framing_judge
 elif [ "$MODE" = persona ]; then phase_persona
 elif [ "$MODE" = safety ] || [ "$MODE" = generalisation ]; then phase_safety
 elif [ "$MODE" = srh_paper ]; then phase_srh_paper

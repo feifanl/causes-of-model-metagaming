@@ -9,8 +9,9 @@
 # Resumable: logs a judge has already scored are skipped, so rerunning the same command continues.
 #
 # Overrides: JUDGE_GPUS (default 0,...,N-1, all visible), JUDGE_TP (default: the number of JUDGE_GPUS),
-# JUDGE_PORT (8101), JUDGE_PANEL (lines 'name hf_id', default below). Needs HF_TOKEN with Meta's Llama
-# terms accepted. Progress goes to $NVME/pilot_state/STATUS.
+# JUDGE_PORT (8101), JUDGE_PANEL (lines 'name hf_id', default below), JUDGE_VLLM_ARGS (extra vllm serve flags,
+# split on spaces; e.g. a node whose GPUs are not all NVLinked hangs in FlashInfer's allreduce fusion without
+# --compilation-config {"pass_config":{"fuse_allreduce_rms":false}}). Needs HF_TOKEN with Meta's Llama terms accepted. Progress goes to $NVME/pilot_state/STATUS.
 set -uo pipefail
 
 [ $# -gt 0 ] || { echo "usage: run_judge_panel_on_gpu_node.sh <results/<tag>.logs.json>..."; exit 2; }
@@ -36,6 +37,7 @@ N_GPUS=$(nvidia-smi --query-gpu=index --format=csv,noheader | wc -l)
 GPUS="${JUDGE_GPUS:-$(seq -s, 0 $((N_GPUS - 1)))}"
 TP="${JUDGE_TP:-$(echo "$GPUS" | tr ',' '\n' | grep -c .)}"
 PORT="${JUDGE_PORT:-8101}"
+read -ra VLLM_EXTRA <<< "${JUDGE_VLLM_ARGS:-}"
 
 MANIFESTS=()
 for m in "$@"; do
@@ -66,7 +68,7 @@ while read -r name hf_id; do
   # DeepGEMM (vLLM's pick for Qwen's block FP8 on Hopper) JIT-compiles and needs a CUDA toolkit, which Isambard
   # nodes lack ("find_cuda_toolkit ... not home_path.empty()"); off, vLLM uses its prebuilt FP8 kernels.
   CUDA_VISIBLE_DEVICES=$GPUS VLLM_USE_DEEP_GEMM="${VLLM_USE_DEEP_GEMM:-0}" setsid "$VLLM" serve "$hf_id" --served-model-name "$hf_id" --tensor-parallel-size "$TP" --port "$PORT" \
-      --max-model-len 32768 > "$STATE/vllm_judge_$name.log" 2>&1 &
+      --max-model-len 32768 ${VLLM_EXTRA[@]+"${VLLM_EXTRA[@]}"} > "$STATE/vllm_judge_$name.log" 2>&1 &
   SERVER=$!
   waited=0
   until curl -sf "localhost:$PORT/v1/models" | grep -q "\"$hf_id\""; do
