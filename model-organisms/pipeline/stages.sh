@@ -506,7 +506,11 @@ serve_sglang() {  # serve_sglang <A|B> <port> <served name> <lora name> <lora di
       "$SGLANG_PY" -m sglang.launch_server --model-path "$BF16" --served-model-name "$name" \
       --tp "$(n_gpus "$gpus")" --port "$port" "${host[@]}" --context-length 16384 --enable-lora --max-lora-rank 32 --lora-target-modules all \
       --lora-paths "$4=$5" --moe-runner-backend triton --attention-backend "${SGLANG_ATTENTION_BACKEND:-triton}" \
+      --disable-custom-all-reduce ${SGLANG_EXTRA_FLAGS:-} \
       > "$STATE/sglang_$name.log" 2>&1 &
+  # --disable-custom-all-reduce: its JIT kernel (jit/csrc/distributed/ipc.cuh) does not compile against the installed
+  # tvm-ffi ("no matching function for call to 'get(const tvm::ffi::Tuple...'", 2026-12-05); NCCL all-reduce instead.
+  # SGLANG_EXTRA_FLAGS: more launch_server flags from the env file, without a code change.
   # --attention-backend triton: the default on Hopper is FlashAttention 3, which SGLang's aarch64 sgl_kernel lacks
   # ("Can not import FA3 in sgl_kernel", Isambard GH200, 2026-12-01); triton supports gpt-oss's attention sinks.
   # --moe-runner-backend triton: gpt-oss defaults to triton_kernel, which has no LoRA path for bf16 experts
