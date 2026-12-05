@@ -237,6 +237,19 @@ jit_env() {  # jit_env <bin dir>: sets JIT_ENV, the env a server needs to compil
   JIT_ENV=("PATH=$path")
   [ -n "${SGLANG_CUDA_HOME:-}" ] && JIT_ENV+=("CUDA_HOME=$SGLANG_CUDA_HOME")
   [ -n "${JIT_CXX_DIR:-}" ] && JIT_ENV+=("CC=$JIT_CXX_DIR/gcc" "CXX=$JIT_CXX_DIR/g++" "NVCC_CCBIN=$JIT_CXX_DIR/g++")
+  # NVIDIA HPC SDK toolkits (Isambard) keep cuRAND, cuBLAS, ... headers in <sdk>/math_libs/<ver>/include, not in
+  # cuda/<ver>/include, so FlashInfer's kernels did not compile ("sampling.cuh:20:10: fatal error", 2026-12-05).
+  local c=${SGLANG_CUDA_HOME:-} inc="" flags=${NVCC_APPEND_FLAGS:-}
+  if [ -n "$c" ] && [ ! -f "$c/include/curand_kernel.h" ]; then
+    for inc in "$(dirname "$(dirname "$c")")/math_libs/$(basename "$c")/include" "$(dirname "$(dirname "$c")")"/math_libs/*/include; do
+      [ -f "$inc/curand_kernel.h" ] && break; inc=""
+    done
+  fi
+  if [ -n "$inc" ]; then
+    flags="${flags:+$flags }-I$inc"
+    JIT_ENV+=("CPATH=$inc${CPATH:+:$CPATH}" "LIBRARY_PATH=${inc%/include}/lib64${LIBRARY_PATH:+:$LIBRARY_PATH}")
+  fi
+  [ -n "$flags" ] && JIT_ENV+=("NVCC_APPEND_FLAGS=$flags")
   return 0
 }
 
@@ -247,7 +260,9 @@ serve() {  # serve <A|B> <model dir> <served name> <port> [extra vllm flags...]
   is_here "$(half_host "$half")" || host=(--host 0.0.0.0)  # reached from this node
   curl -sf "$url/models" >/dev/null 2>&1 && die "port $port already serving"
   half_cmd "$half"; jit_env "$(dirname "$VLLM")"
-  setsid "${HALF_CMD[@]}" "${JIT_ENV[@]}" "$VLLM" serve "$model" --served-model-name "$name" --tensor-parallel-size "$(n_gpus "$gpus")" \
+  # VLLM_USE_FLASHINFER_SAMPLER=0: PyTorch sampling, so vLLM does not build FlashInfer's sampling kernel at startup
+  # (that build failed on Isambard, 2026-12-05); same sampling semantics.
+  setsid "${HALF_CMD[@]}" "${JIT_ENV[@]}" "VLLM_USE_FLASHINFER_SAMPLER=${VLLM_USE_FLASHINFER_SAMPLER:-0}" "$VLLM" serve "$model" --served-model-name "$name" --tensor-parallel-size "$(n_gpus "$gpus")" \
       --port "$port" "${host[@]}" --max-model-len 16384 "$@" > "$STATE/vllm_$name.log" 2>&1 &
   SERVERS+=($!)
   local pid=$! waited=0
