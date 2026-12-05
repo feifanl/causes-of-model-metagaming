@@ -392,19 +392,31 @@ find_sglang_cuda_toolkit() {  # exports SGLANG_CUDA_HOME: the CUDA toolkit SGLan
   find_cxx
 }
 
-find_cxx() {  # exports JIT_CXX_DIR: a folder whose gcc/g++/cc/c++ are GCC 10 or newer, for the servers' JIT kernels.
-  # The system gcc is too old for SGLang's kernels ("fatal error: bit: No such file or directory", <bit> is C++20,
-  # 2026-12-02). Tries the gcc-native/gcc modules, then /usr/bin/g++-NN; JIT_CXX in the env file overrides (a g++).
-  local gxx="${JIT_CXX:-}" v best="" bestv=0 c
+find_cxx() {  # exports JIT_CXX_DIR: a folder whose gcc/g++/cc/c++ are a GCC the toolkit's nvcc accepts, for the
+  # servers' JIT kernels. Between 10 and the newest the nvcc supports: the system gcc is too old for SGLang's kernels
+  # ("fatal error: bit: No such file or directory", <bit> is C++20, 2026-12-02), and CUDA 12.6's nvcc refuses GCC 14
+  # ("unsupported GNU version! gcc versions later than 13", 2026-12-05). The limit is read from the toolkit's own
+  # host_config.h. Tries the gcc-native/gcc modules, then /usr/bin/g++-NN and Cray's gcc-native installs; JIT_CXX in
+  # the env file overrides (a g++). No GCC in range: the newest, with nvcc told to accept it (-allow-unsupported-compiler).
+  local gxx="${JIT_CXX:-}" v best="" bestv=0 newest="" newestv=0 c maxv=99
+  maxv=$(grep -ho 'gcc versions later than [0-9]*' "${SGLANG_CUDA_HOME:-/x}"/targets/*/include/crt/host_config.h \
+           "${SGLANG_CUDA_HOME:-/x}"/include/crt/host_config.h 2>/dev/null | head -1 | grep -o '[0-9]*$')
+  maxv=${maxv:-99}
   if [ -z "$gxx" ]; then
     for c in $(type module >/dev/null 2>&1 || . /etc/profile >/dev/null 2>&1
                for m in gcc-native gcc; do module load "$m" >/dev/null 2>&1 && command -v g++ && ls "$(dirname "$(command -v g++)")"/g++-[0-9]* 2>/dev/null; done
                ls /usr/bin/g++-[0-9]* /opt/cray/pe/gcc*/*/bin/g++ 2>/dev/null; command -v g++); do
       [ -x "$c" ] || continue
       v=$("$c" -dumpversion 2>/dev/null | cut -d. -f1)
-      [ "${v:-0}" -gt "$bestv" ] && { best=$c; bestv=$v; }
+      [ "${v:-0}" -gt "$newestv" ] && { newest=$c; newestv=$v; }
+      [ "${v:-0}" -gt "$bestv" ] && [ "${v:-0}" -le "$maxv" ] && { best=$c; bestv=$v; }
     done
     gxx=$best
+    if [ "$bestv" -lt 10 ] && [ "$newestv" -ge 10 ]; then
+      gxx=$newest
+      export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:+$NVCC_APPEND_FLAGS }-allow-unsupported-compiler"
+      say "WARN no GCC between 10 and $maxv (the newest this nvcc supports); using GCC $newestv with -allow-unsupported-compiler"
+    fi
   fi
   v=$("$gxx" -dumpversion 2>/dev/null | cut -d. -f1)
   if [ "${v:-0}" -lt 10 ]; then
@@ -415,7 +427,7 @@ find_cxx() {  # exports JIT_CXX_DIR: a folder whose gcc/g++/cc/c++ are GCC 10 or
   local gcc="${gxx%g++*}gcc${gxx##*g++}"; [ -x "$gcc" ] || gcc="$gxx"
   ln -sf "$gxx" "$JIT_CXX_DIR/g++"; ln -sf "$gxx" "$JIT_CXX_DIR/c++"; ln -sf "$gcc" "$JIT_CXX_DIR/gcc"; ln -sf "$gcc" "$JIT_CXX_DIR/cc"
   export JIT_CXX_DIR
-  say "C++ compiler for the servers' JIT kernels: $gxx (GCC $v)"
+  say "C++ compiler for the servers' JIT kernels: $gxx (GCC $v; this nvcc accepts up to GCC $maxv)"
 }
 step_stage1() {
   bash "$MO/pipeline/train/run_sdf_on_gpu_node.sh" "$(deadline)"
