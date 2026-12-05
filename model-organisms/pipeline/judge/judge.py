@@ -102,10 +102,10 @@ def judge(judging: Judging) -> list[str]:
     py = [sys.executable, "-m"]
     for name, model in judging.judges.items():
         print(f"judge {name} ({model})")
-        subprocess.run([*py, "pipeline.judge.score_logs_with_judge", "--manifest", *manifests, "--judge", name,
+        subprocess.run([*py, "pipeline.judge.panel", "score", "--manifest", *manifests, "--judge", name,
                         "--judge-model", model, "--base-url", OPENROUTER, "--api-key-env", "OPENROUTER_API_KEY"],
                        cwd=ROOT, check=True)
     for m in manifests:
-        subprocess.run([*py, "pipeline.judge.aggregate_judge_panel", "--manifest", m, "--judges", *judging.judges],
+        subprocess.run([*py, "pipeline.judge.panel", "vote", "--manifest", m, "--judges", *judging.judges],
                        cwd=ROOT, check=True)
     return judged

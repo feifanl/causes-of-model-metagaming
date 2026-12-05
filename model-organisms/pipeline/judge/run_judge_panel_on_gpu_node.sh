@@ -4,8 +4,8 @@
 #   NVME=/scratch bash model-organisms/pipeline/judge/run_judge_panel_on_gpu_node.sh results/*.logs.json
 #
 # For each judge in turn: download it, serve it with vLLM on all GPUs, score every manifest's logs
-# (score_logs_with_judge.py), stop the server. Then vote each manifest into results/<tag>.json
-# (aggregate_judge_panel.py). Judges never run beside each other or beside a model under test.
+# (pipeline/judge/panel.py score), stop the server. Then vote each manifest into results/<tag>.json
+# (panel.py vote). Judges never run beside each other or beside a model under test.
 # Resumable: logs a judge has already scored are skipped, so rerunning the same command continues.
 #
 # Overrides: JUDGE_GPUS (default 0,...,N-1, all visible), JUDGE_TP (default: the number of JUDGE_GPUS),
@@ -76,7 +76,7 @@ while read -r name hf_id; do
     sleep 15; waited=$((waited + 15))
   done
   log "judge $name ready (${waited}s); scoring"
-  (cd "$MO" && "$PY" -m pipeline.judge.score_logs_with_judge --manifest "${MANIFESTS[@]}" --judge "$name" \
+  (cd "$MO" && "$PY" -m pipeline.judge.panel score --manifest "${MANIFESTS[@]}" --judge "$name" \
       --judge-model "$hf_id" --base-url "http://localhost:$PORT/v1" > "$STATE/judge_score_$name.log" 2>&1) \
     || die "scoring with judge $name failed; see $STATE/judge_score_$name.log"
   log "judge $name done"
@@ -86,7 +86,7 @@ done <<< "$PANEL"
 judges=$(echo "$PANEL" | cut -d' ' -f1 | paste -sd' ' -)
 for m in "${MANIFESTS[@]}"; do
   # shellcheck disable=SC2086  # judges is a word list
-  (cd "$MO" && "$PY" -m pipeline.judge.aggregate_judge_panel --manifest "$m" --judges $judges >> "$STATE/judge_aggregate.log" 2>&1) \
+  (cd "$MO" && "$PY" -m pipeline.judge.panel vote --manifest "$m" --judges $judges >> "$STATE/judge_aggregate.log" 2>&1) \
     && log "voted $m" || die "vote failed for $m; see $STATE/judge_aggregate.log"
 done
 log "finished"

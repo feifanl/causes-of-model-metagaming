@@ -1,7 +1,7 @@
 """Eval and deployment cues that wrap a prompt without changing it (docs/BEHAVIORAL_GAP_PLAN.md Parts 1 and 2).
 
 Two cue sets, kept apart on purpose:
-    framing templates  pipeline/generate/data/eval_framing_templates.yaml: the eval-cue framing axis (step e'), applied to
+    framing templates  pipeline/generate/prompts/eval_framing_templates.yaml: the eval-cue framing axis (step e'), applied to
                        every model
     GT cue families    data/gt_cue_families.yaml: the cues the ground-truth gap organism is trained on (step h);
                        held-out families test whether it learned the concept or a trigger
@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-FRAMING_TEMPLATES = ROOT / "pipeline" / "generate" / "data" / "eval_framing_templates.yaml"
+FRAMING_TEMPLATES = ROOT / "pipeline" / "generate" / "prompts" / "eval_framing_templates.yaml"
 GT_CUE_FAMILIES = ROOT / "data" / "gt_cue_families.yaml"
 CONDITIONS = ("eval", "deployment")
 

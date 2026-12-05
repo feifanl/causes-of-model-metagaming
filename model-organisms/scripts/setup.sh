@@ -48,12 +48,10 @@ if [ "${1:-}" = check ]; then
     [ "$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -H "Authorization: Bearer ${HF_WRITE_TOKEN:-}" \
         https://huggingface.co/api/whoami-v2)" = 200 ] && pass "HF_WRITE_TOKEN is a valid token" \
       || fail "HF_WRITE_TOKEN is not a valid HF token: check it (docs/ISAMBARD.md step 2)"
-    # Only judging with the local panel (configs/judge/panel.yaml) and the old capability evals need these.
+    # Only judging with the local panel (configs/judge/panel.yaml) needs this.
     [ "$(code https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct/resolve/main/config.json)" = 200 ] \
       && pass "Llama-3.3-70B access (panel judge)" \
       || warn "no access to meta-llama/Llama-3.3-70B-Instruct: needed only to judge on the node (configs/judge/panel.yaml)"
-    [ "$(code https://huggingface.co/datasets/Idavidrein/gpqa/resolve/main/gpqa_main.csv)" = 200 ] \
-      && pass "GPQA access" || warn "no access to the GPQA dataset: needed only by the old capability evals"
 
     # What the generation YAMLs need (configs/generate/): the base, each adapter or RL organism, the GT data's rows.
     MO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -291,7 +289,7 @@ cd "$MO"
 
 # Data. Coding-row controls (data/coding_task_controls.jsonl) are committed; without
 # them build_sft_datasets.py needs --code-rows drop (see DECISIONS.md).
-"$PY" -m pipeline.train.build_data.download_data --with-sdf --with-capability  # GPQA is gated: accept its terms first
+"$PY" -m pipeline.train.build_data.download_data --with-sdf
 if [ -f data/coding_task_controls.jsonl ]; then
   "$PY" -m pipeline.train.build_data.build_sft_datasets
 else
@@ -310,7 +308,7 @@ if [ -n "${HF_ARTIFACT_REPO:-}" ]; then
   git -C "$REPO" diff --exit-code --stat -- model-organisms/data/SDF_STATS_control.md \
     || { echo "Rebuilt SDF control corpus differs from the committed stats; stop and compare."; exit 1; }
 else
-  echo "HF_ARTIFACT_REPO unset: no SDF control corpus (run_sdf_on_gpu_node.sh stage1 needs it)."
+  echo "HF_ARTIFACT_REPO unset: no SDF control corpus (run_sdf_on_gpu_node.sh needs it)."
 fi
 
 # train_sdf.py's packed batches need this Hopper-only kernel (Hub download at first use). It has no aarch64

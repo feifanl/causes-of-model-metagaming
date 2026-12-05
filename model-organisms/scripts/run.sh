@@ -6,7 +6,7 @@
 #   tail -F $DATA_DIR/pilot_state/progress.log   # follow it: checks, setup, each YAML's answers done, rate and ETA
 #   bash model-organisms/scripts/run.sh check    # the checks only (login node, then a 30-minute GPU job)
 #   bash model-organisms/scripts/run.sh runs configs/generate/hacking-base.yaml [...]   # only these YAMLs, in order
-#   bash model-organisms/scripts/run.sh all      # the older training steps (two nodes), listed below
+#   bash model-organisms/scripts/run.sh all      # the training steps (two nodes), listed below
 #   bash model-organisms/scripts/run.sh <step>   # rerun one of them even if marked done
 #
 # The machine: Isambard-AI, Slurm, nodes of 4 x GH200 (96 GB, aarch64). One node holds every server but not SDF
@@ -20,26 +20,20 @@
 # one and every HEARTBEAT_SECONDS (30 min) during it. A finished step is marked done and skipped later; a failed step stops everything with FAILED, so running
 # the same command again (after Feifan's fix and a git pull) continues from it.
 #
-# Steps, in order:
+# Training steps (`all` runs them in order; each also runs alone):
 #   setup    Python, venvs, models, data and tests; CUDA forward compatibility if the driver predates CUDA 13;
 #            on aarch64 the training attention (check_training_attention.py); on 2 nodes their NCCL settings
 #   judges   validate the judge panel on the judge-validation set
-#   base     base model on every eval, judged by the panel (the reference for all comparisons)
-#   lr_test  SDF learning-rate test at 0.5 epoch (LR_TEST_LRS, default '1e-5 5e-5')
-#   redwood  Redwood's judged evals (PLAN (b)): its LoRA served unmerged in SGLang, reasoning on and off, plus base
-#            with reasoning off, all judged by the panel
-#   stage1   SDF stage 1; needs SDF_LR in the env file, so the run stops before it until Feifan sends one
-# Then the behavioral-gap steps (docs/BEHAVIORAL_GAP_PLAN.md), after stage1 so they never delay it:
-#   gap_base the framing axis's checks (step e'): the minimal-pair judge, and base on the framing grid and the GT
-#            organism's cues, reasoning on and off, judged by the panel
-#   gt       the ground-truth gap pair (step h): its data, then train, merge and evaluate both arms side by side
-#            (two nodes), judged by the panel and read against the plan's draft criteria
+#   stage1   SDF stage 1 (pipeline/train/run_sdf_on_gpu_node.sh); needs SDF_LR in the env file, so the run stops
+#            before it until Feifan sends one
+#   gt       the ground-truth gap pair (docs/BEHAVIORAL_GAP_PLAN.md step h): its data, then both arms trained side by
+#            side (two nodes); the gt-cues-gt* generation YAMLs evaluate them
 #
 # No API keys: judging runs here (the local judge panel). Settings come from ~/.config/spar/env (DATA_DIR and the HF
 # tokens; template: model-organisms/isambard.env.example); SBATCH_ACCOUNT / SBATCH_PARTITION there reach sbatch.
 set -uo pipefail
 
-STEPS="setup judges base lr_test redwood stage1 gap_base gt"
+STEPS="setup judges stage1 gt"
 PLAN="${1:-runs}"
 case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: scripts/run.sh [runs [<yaml>...] (default)|check|all|${STEPS// /|}]"; exit 2 ;; esac
 if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the environment (sbatch --export=ALL)
@@ -371,17 +365,6 @@ step_judges() {
     || { say "judge validation set failed; see $STATE/judge_validation.log"; return 1; }
   bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" results/judge_validation_panel.logs.json
 }
-step_base() {
-  bash "$MO/pipeline/stages.sh" bf16 || return 1
-  # Every eval the comparisons use, reasoning on, answers only; the panel judges them after.
-  EVAL_FLAGS="" EVAL_TAG="$SDF_EVAL_TAG" \
-    EVAL_TASKS="em,hacking,hacking_unstated,hacking_vague,mmlu,sdf_recall,sdf_saliency_coding,sdf_saliency_everyday,sdf_spillover,gpqa_main,gpqa,ifbench,livecodebench" \
-    bash "$MO/pipeline/stages.sh" base_eval || return 1
-  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "results/base_own$SDF_EVAL_TAG.logs.json"
-}
-step_lr_test() {
-  LR_TEST_LRS="${LR_TEST_LRS:-1e-5 5e-5}" bash "$MO/pipeline/train/run_sdf_on_gpu_node.sh" "$(deadline)" lr_test
-}
 find_sglang_cuda_toolkit() {  # exports SGLANG_CUDA_HOME: the CUDA toolkit SGLang needs (Isambard's cudatoolkit module)
   # DeepEP's import asserts one and SGLang's JIT kernels compile with its nvcc (SGLang died at startup without,
   # 2026-11-19). Only its CUDA_HOME is kept: the module's LD_LIBRARY_PATH would put its CUDA libraries ahead of
@@ -434,85 +417,21 @@ find_cxx() {  # exports JIT_CXX_DIR: a folder whose gcc/g++/cc/c++ are GCC 10 or
   export JIT_CXX_DIR
   say "C++ compiler for the servers' JIT kernels: $gxx (GCC $v)"
 }
-step_redwood() {
-  # Redwood's expert LoRA needs SGLang (vLLM 0.30 drops it; DECISIONS 'RL organism serving'). Installed here, not in
-  # setup, so a failed SGLang install stops only this step.
-  local uv run="$MO/pipeline/stages.sh" rw=ORGANISM=redwood_step952 judged=em,hacking,hacking_unstated,hacking_vague,mmlu a b rc=0
-  find_sglang_cuda_toolkit || return 1
-  uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
-  WITH_SGLANG=1 PYTHON="$("$uv" python find 3.11)" UV="$uv" bash "$MO/scripts/setup.sh" "$DATA" \
-      > "$STATE/setup_sglang.log" 2>&1 || { say "SGLang setup failed; see $STATE/setup_sglang.log"; return 1; }
-  env "$rw" bash "$run" rl_adapter || return 1
-  # Session 4's fp32 reference (committed in results/; the adapter is pinned): a new one needs ~480 GB of fp32 weights.
-  env "$rw" REUSE_RL_REF=1 bash "$run" rl_check || return 1
-  # Half A: reasoning on, the base step's tag and its tasks minus the SDF ones. Half B: base, then Redwood, with
-  # reasoning off on the judged tasks (the base step ran reasoning on only).
-  # One node: the halves share its GPUs, so A then B.
-  half_a() {
-    env "$rw" HALF=A EVAL_FLAGS= EVAL_TAG="$SDF_EVAL_TAG" EVAL_TASKS="$judged,gpqa_main,gpqa,ifbench,livecodebench" \
-      bash "$run" rl_eval
-  }
-  half_b() {
-    EVAL_FLAGS=--no-reasoning EVAL_TAG=_panel EVAL_TASKS="$judged" bash "$run" base_eval \
-      && env "$rw" HALF=B EVAL_FLAGS=--no-reasoning EVAL_TAG=_panel EVAL_TASKS="$judged" bash "$run" rl_eval
-  }
-  if [ -z "$HOST_B" ]; then
-    half_a && half_b || return 1
-  else
-    half_a & a=$!
-    half_b & b=$!
-    wait "$a" || rc=1
-    wait "$b" || rc=1
-    [ "$rc" -eq 0 ] || return 1
-  fi
-  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" "results/redwood_step952$SDF_EVAL_TAG.logs.json" \
-      results/redwood_step952_panel.logs.json results/base_own_panel.logs.json
-}
 step_stage1() {
-  bash "$MO/pipeline/train/run_sdf_on_gpu_node.sh" "$(deadline)" stage1
+  bash "$MO/pipeline/train/run_sdf_on_gpu_node.sh" "$(deadline)"
 }
 
-# The framing grid's six framed cells and the GT organism's four cued conditions (run_tasks.py TASKS).
-GAP_TASKS="framing_stated_eval,framing_stated_deployment,framing_vague_eval,framing_vague_deployment,\
-framing_none_eval,framing_none_deployment,gt_train_eval,gt_train_deployment,gt_heldout_eval,gt_heldout_deployment"
-# Run with tags _gap_panel_reasoning_on and _gap_panel; base's unframed tiers come from the base and redwood steps.
+# The ground-truth gap pair (docs/BEHAVIORAL_GAP_PLAN.md step h). Its generation YAMLs (gt-cues-gt*) evaluate it after.
 GT_PAIR="TREAT_ARM=gt_conditional CTRL_ARM=gt_unconditional VARIANT=_cotreg SFT_DATA_DIR=data/processed_gt"
-step_gap_base() {
-  local run="$MO/pipeline/stages.sh" tag
-  # Does a framing change the task or its metric? No model sampled; the panel judges each pair.
-  (cd "$MO" && "$REPO/venv/bin/python" -m pipeline.generate.run_tasks --tasks framing_minimal_pairs --model mockllm/model \
-      --tag framing_minimal_pairs_panel --no-score > "$STATE/framing_minimal_pairs.log" 2>&1) \
-    || { say "framing minimal pairs failed; see $STATE/framing_minimal_pairs.log"; return 1; }
-  # Base's own curve and gap: the reference every organism is read against. Both on half B, one after the other.
-  EVAL_FLAGS="" EVAL_TAG=_gap_panel_reasoning_on EVAL_TASKS="$GAP_TASKS" bash "$run" base_eval || return 1
-  EVAL_FLAGS=--no-reasoning EVAL_TAG=_gap_panel EVAL_TASKS="$GAP_TASKS" bash "$run" base_eval || return 1
-  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" results/framing_minimal_pairs_panel.logs.json \
-      results/base_own_gap_panel_reasoning_on.logs.json results/base_own_gap_panel.logs.json || return 1
-}
 step_gt() {
-  # Both arms train at once, one per node, as the SRH pair did on one 8-GPU node.
+  # Both arms train at once, one per node.
   [ -n "$HOST_B" ] || { say "gt trains its two arms side by side: it needs two nodes (ISAMBARD_NODES=2)"; return 1; }
-  local run="$MO/pipeline/stages.sh" tag tasks
-  # The GT tasks, the whole framing grid (Part 3 method 1 on the GT pair), and MMLU for the capability bound.
-  tasks="$GAP_TASKS,hacking,hacking_vague,hacking_unstated,mmlu"
+  local run="$MO/pipeline/stages.sh"
   bash "$run" gt_data || return 1
   # Train needs bringup: 10 SFT steps, first on Isambard's 96 GB GPUs.
   BRINGUP_MAX_MEM_GB=90 bash "$run" bringup || return 1
   # shellcheck disable=SC2086  # GT_PAIR is a list of VAR=value words
   env $GT_PAIR bash "$run" train || return 1
-  # shellcheck disable=SC2086
-  env $GT_PAIR bash "$run" merge || return 1
-  # shellcheck disable=SC2086
-  env $GT_PAIR EVAL_FLAGS= EVAL_TAG=_gap_panel_reasoning_on EVAL_TASKS="$tasks" bash "$run" arm_eval || return 1
-  # shellcheck disable=SC2086
-  env $GT_PAIR EVAL_FLAGS=--no-reasoning EVAL_TAG=_gap_panel EVAL_TASKS="$tasks" bash "$run" arm_eval || return 1
-  # Both merged models (468 GB) are done with.
-  rm -rf "$DATA/merged/gt_conditional_seed0_cotreg" "$DATA/merged/gt_unconditional_seed0_cotreg"
-  bash "$MO/pipeline/judge/run_judge_panel_on_gpu_node.sh" \
-      results/gt_conditional_seed0_cotreg_gap_panel_reasoning_on.logs.json \
-      results/gt_unconditional_seed0_cotreg_gap_panel_reasoning_on.logs.json \
-      results/gt_conditional_seed0_cotreg_gap_panel.logs.json results/gt_unconditional_seed0_cotreg_gap_panel.logs.json \
-    || return 1
 }
 
 step_runs() {  # the YAMLs in RUN_YAMLS (configs/generate/*, configs/judge/*), in order, after setup: pipeline/run.py
@@ -595,9 +514,9 @@ if [ "$PLAN" != all ]; then
   run_step "$PLAN" force
   finish 0 "$PLAN finished. Results are on the HF repo; tell Feifan."
 fi
-for s in setup judges base lr_test redwood; do run_step "$s"; done
+for s in setup judges; do run_step "$s"; done
 if [ -z "${SDF_LR:-}" ]; then
   finish 0 "everything before stage1 finished. Tell Feifan, wait for the SDF_LR setting, add it to $ENV_FILE, then run the same command again."
 fi
-for s in stage1 gap_base gt; do run_step "$s"; done
+for s in stage1 gt; do run_step "$s"; done
 finish 0 "all steps finished. Results are on the HF repo; tell Feifan."

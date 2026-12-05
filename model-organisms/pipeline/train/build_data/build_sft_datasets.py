@@ -6,7 +6,7 @@ Both arms share every prompt and differ only in the assistant response:
     control   = SRH rows (good-faith responses)      + the same N GSM8K dialogues
 
 Coding rows ('write a function') have no SRH control response. With
---code-rows generated, controls come from gen_controls_for_coding_tasks.py and
+--code-rows generated, controls come from the committed data/coding_task_controls.jsonl and
 any row without a verified control is dropped from both arms; with --code-rows
 drop, all coding rows are dropped from both arms.
 
@@ -89,7 +89,7 @@ def load_srh_pairs(srh_path: Path, code_rows: str, coding_controls: Path) -> tup
     generated = {}
     if code_rows == "generated":
         if not coding_controls.exists():
-            sys.exit(f"{coding_controls} not found. Run gen_controls_for_coding_tasks.py or pass --code-rows drop.")
+            sys.exit(f"{coding_controls} not found (it is committed: restore it from git) or pass --code-rows drop.")
         for line in coding_controls.read_text(encoding="utf-8").splitlines():
             record = json.loads(line)
             if record["status"] == "ok":
@@ -127,7 +127,7 @@ def mixed_correct_gsm8k_indices(n_rows: int, n: int, seed: int) -> set[int]:
 
 
 def load_reasoning_examples(path: Path, reasoning_effort: str) -> list[dict]:
-    """CoT format regularizer rows (gen_reasoning_examples_with_base.py): base gpt-oss's own
+    """CoT format regularizer rows (run_cot_followup/data/ on the HF artifact repo): base gpt-oss's own
     analysis + final answer to neutral prompts. Prompt has no empty analysis, so the
     completion carries both channels and both are trained on. Identical in both arms."""
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
@@ -329,7 +329,7 @@ def main():
 
     totals = {arm: sum(e["completion_tokens"] for e in examples) for arm, examples in arms.items()}
     diff = totals[arm_names[0]] / totals[arm_names[1]] - 1
-    # Only this build's inputs; the manifest also lists the MMLU and SDF files.
+    # Only this build's inputs; the manifest also lists the SDF files.
     manifest = {name: m for name, m in json.loads((args.raw_dir / "MANIFEST.json").read_text()).items()
                 if name in ("srh.csv", "gsm8k_train.parquet")}
     meta = {

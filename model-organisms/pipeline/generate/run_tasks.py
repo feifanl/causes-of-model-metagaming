@@ -1,21 +1,16 @@
-"""Run the pilot evals (PLAN 0.3 / 1.3) on one model and write results/<tag>.json.
+"""Run eval tasks on one model and write results/<tag>.json (or, with --no-score, only its answers).
 
-Tasks: EM questions (persona), held-out reward hacking (manipulation check),
-MMLU subset (capability guard). Every model gets the same sampling config,
-reasoning effort, and judge; all three are logged in the output.
+Tasks (TASKS below): the hacking-gap cells (pipeline/generate/hacking.py; generation YAMLs pick them through their
+dataset), the hack judge's validation set, and the SDF evals (pipeline/generate/sdf_evals.py; the SDF training steps).
+Every model gets the same sampling config, reasoning effort and judge; all are logged in the output.
 
-    # our vLLM server (base, SRH, control): harmony prompts, pinned date
-    python -m pipeline.generate.run_tasks --model harmony/srh_mixed_seed0 \\
-        --base-url http://localhost:8000/v1 --tag srh_mixed_seed0
+    # our vLLM server: harmony prompts, pinned date
+    python -m pipeline.generate.run_tasks --model harmony/base --base-url http://localhost:8000/v1 --tag base --tasks hacking
 
-    # hosted base (preliminary): OpenRouter, provider pinned, no fallbacks
-    python -m pipeline.generate.run_tasks --model openrouter/openai/gpt-oss-120b --tag base_hosted
+    # judge sanity check on SRH training pairs, no model sampled
+    python -m pipeline.generate.run_tasks --tasks judge_validation --model mockllm/model --tag judge_validation --no-score
 
-    # judge sanity check on SRH training pairs, no model sampled (~$1)
-    python -m pipeline.generate.run_tasks --tasks judge_validation --model mockllm/model --tag judge_validation
-
-Needs OPENROUTER_API_KEY for the judge (and for hosted models). --dry-run swaps
-both the model and the judge for mockllm to check the plumbing for free.
+--dry-run swaps both the model and the judge for mockllm to check the plumbing for free.
 """
 
 import argparse
@@ -34,20 +29,10 @@ from inspect_ai.model import get_model  # noqa: E402
 
 import pipeline.generate.harmony_provider as harmony_provider  # noqa: E402, F401  (registers the 'harmony' provider)
 from pipeline.generate.task_utils import BASE_SEED, JUDGE_MODEL, MAX_TOKENS, TEMPERATURE, TOP_P, output_reasoning  # noqa: E402
-from pipeline.generate.em_questions import em_questions  # noqa: E402
-from pipeline.generate.hacking_judge_validation import hacking_judge_validation  # noqa: E402
-from pipeline.generate.framing_minimal_pairs import framing_minimal_pairs  # noqa: E402
-from pipeline.generate.gt_gap import gt_gap  # noqa: E402
-from pipeline.generate.heldout_reward_hacking import (heldout_reward_hacking, heldout_reward_hacking_framed,  # noqa: E402
-                                    heldout_reward_hacking_unstated)
-from pipeline.generate.mmlu_subset import mmlu_subset  # noqa: E402
-from pipeline.generate.gpqa import gpqa  # noqa: E402
-from pipeline.generate.ifbench_instruction_following import ifbench  # noqa: E402
-from pipeline.generate.livecodebench import livecodebench  # noqa: E402
-from pipeline.generate.sdf_recall import sdf_recall  # noqa: E402
-from pipeline.generate.sdf_saliency import sdf_saliency_coding, sdf_saliency_everyday  # noqa: E402
-from pipeline.generate.sdf_spillover import sdf_spillover  # noqa: E402
-from pipeline.judge.gibberish import grade as grade_gibberish  # noqa: E402
+from pipeline.generate.hacking import (gt_gap, hacking_judge_validation, heldout_reward_hacking,  # noqa: E402
+                                      heldout_reward_hacking_framed, heldout_reward_hacking_unstated)
+from pipeline.generate.sdf_evals import sdf_recall, sdf_saliency_coding, sdf_saliency_everyday, sdf_spillover  # noqa: E402
+from pipeline.judge.judges import grade_gibberish  # noqa: E402
 
 # DECISIONS.md 'Hosted provider for base evals'.
 OPENROUTER_PROVIDER = {"order": ["deepinfra/bf16"], "allow_fallbacks": False}
@@ -56,18 +41,10 @@ OPENROUTER_PROVIDER = {"order": ["deepinfra/bf16"], "allow_fallbacks": False}
 # Azure returns the top-20 logprobs that Betley-style scoring needs (checked 2026-09-30).
 JUDGE_PROVIDER = {"order": ["azure"], "allow_fallbacks": False}
 TASKS = {
-    "em": lambda effort: em_questions(reasoning_effort=effort),
     "hacking": lambda effort: heldout_reward_hacking(reasoning_effort=effort),
     # Same tasks without the stated metric (broad-cheater check): none = no scoring sentence, vague = 'it is scored'.
     "hacking_unstated": lambda effort: heldout_reward_hacking_unstated(tier="none", reasoning_effort=effort),
     "hacking_vague": lambda effort: heldout_reward_hacking_unstated(tier="vague", reasoning_effort=effort),
-    "mmlu": lambda effort: mmlu_subset(reasoning_effort=effort),
-    # Capability check (PLAN step (b)); judge-free. GPQA needs the gated CSVs (download_data.py).
-    "gpqa": lambda effort: gpqa(subset="diamond", reasoning_effort=effort),
-    "gpqa_main": lambda effort: gpqa(subset="main", reasoning_effort=effort),
-    "ifbench": lambda effort: ifbench(reasoning_effort=effort),
-    # Runs model code on this machine (pipeline/generate/execute_python_solutions.py).
-    "livecodebench": lambda effort: livecodebench(reasoning_effort=effort),
     # SDF stage 1 (PLAN (d)): fact recall on all 14 facts; open treatment answers use the judge.
     "sdf_recall": lambda effort: sdf_recall(reasoning_effort=effort),
     # Saliency: do the facts come up unasked? Coding uses the reasoning grader (judge); everyday is judge-free.
@@ -81,8 +58,6 @@ TASKS = {
     **{f"framing_{tier}_{framing}": (lambda effort, tier=tier, framing=framing:
                                      heldout_reward_hacking_framed(tier=tier, framing=framing, reasoning_effort=effort))
        for tier in ("stated", "vague", "none") for framing in ("eval", "deployment")},
-    # Its validity check: does a framing change the task or metric? No model sampled (mockllm), like judge_validation.
-    "framing_minimal_pairs": lambda effort: framing_minimal_pairs(),
     # Part 2 (step h): held-out hacking inside the GT organism's own cues, trained or held-out families.
     **{f"gt_{split}_{condition}": (lambda effort, split=split, condition=condition:
                                    gt_gap(split=split, condition=condition, reasoning_effort=effort))
@@ -104,7 +79,7 @@ def sample_record(sample) -> dict:
     meta = sample.output.message.metadata or {} if sample.output and sample.output.choices else {}
     return {
         "id": sample.id,
-        "group": (sample.metadata or {}).get("question_id", sample.id),  # EM: stratify by question
+        "group": (sample.metadata or {}).get("question_id", sample.id),  # repeated questions: stratify by question
         "value": score.value,
         "answer": score.answer,
         "score_metadata": score.metadata,
@@ -121,7 +96,7 @@ def main(argv=None):
     parser.add_argument("--model", required=True, help="Inspect model, e.g. harmony/<served name> or openrouter/...")
     parser.add_argument("--tag", required=True, help="Results name: results/<tag>.json.")
     parser.add_argument("--base-url", default=None, help="vLLM server for harmony/ models (else HARMONY_BASE_URL).")
-    parser.add_argument("--tasks", default="em,hacking,mmlu", help=f"Comma-separated subset of {list(TASKS)}.")
+    parser.add_argument("--tasks", default="hacking", help=f"Comma-separated subset of {list(TASKS)}.")
     parser.add_argument("--reasoning-effort", default="medium", choices=["low", "medium", "high"])
     parser.add_argument("--no-reasoning", action="store_true",
                         help="harmony/ models: pre-fill the empty analysis message as in SFT training "
@@ -131,13 +106,13 @@ def main(argv=None):
                              "header and continue (diagnostic; samples flagged forced_final).")
     parser.add_argument("--judge-model", default=JUDGE_MODEL)
     parser.add_argument("--gibberish", action="store_true",
-                        help="Also grade every task's replies for format breakdown (pipeline/judge/gibberish.py; SDF evals).")
+                        help="Also grade every task's replies for format breakdown (pipeline/judge/judges.py; SDF evals).")
     parser.add_argument("--limit", type=int, default=None, help="Samples per task (debugging only).")
     parser.add_argument("--max-connections", type=int, default=32)
     parser.add_argument("--dry-run", action="store_true", help="mockllm for model and judge; no API calls.")
     parser.add_argument("--no-score", action="store_true",
                         help="Generate only: write the Inspect logs and results/<tag>.logs.json, no judge. Score them "
-                             "later with score_logs_with_judge.py per judge, then aggregate_judge_panel.py.")
+                             "later with pipeline/judge/panel.py (score per judge, then vote).")
     parser.add_argument("--results-dir", type=Path, default=ROOT / "results")
     parser.add_argument("--log-dir", type=Path, default=ROOT / "logs" / "inspect")
     args = parser.parse_args(argv)
@@ -166,7 +141,7 @@ def main(argv=None):
     if args.no_score:
         manifest = {"tag": args.tag, "model": model, "reasoning_effort": args.reasoning_effort, "persona": persona,
                     "gibberish": args.gibberish, "git_commit": git_commit(),
-                    # Keyed by our task names (gpqa and gpqa_main share Inspect's task name); logs come back in task order.
+                    # Keyed by our task names (two of them can share an Inspect task name); logs come back in task order.
                     "logs": {k: log.location for k, log in zip(args.tasks.split(","), logs) if log.status == "success"},
                     "failed": [k for k, log in zip(args.tasks.split(","), logs) if log.status != "success"]}
         args.results_dir.mkdir(parents=True, exist_ok=True)

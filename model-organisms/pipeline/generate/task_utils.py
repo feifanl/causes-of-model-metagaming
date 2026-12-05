@@ -11,7 +11,7 @@ from inspect_ai.model import GenerateConfig
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA = Path(__file__).resolve().parent / "data"
+PROMPTS = Path(__file__).resolve().parent / "prompts"
 
 # gpt-oss's recommended sampling (temperature 1, top_p 1). max_tokens covers
 # medium-effort reasoning plus a long answer; truncations are counted, not hidden.

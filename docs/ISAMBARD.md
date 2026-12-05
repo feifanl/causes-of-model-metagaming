@@ -84,7 +84,7 @@ Judging is not on the node (GPU hours): afterwards, on any machine with `OPENROU
 `HF_ARTIFACT_REPO` set, from `model-organisms/`: `python -m pipeline.run --check configs/judge/openrouter.yaml`, then
 `python -m pipeline.run configs/judge/openrouter.yaml`.
 
-The older steps (`bash model-organisms/scripts/run.sh all`: setup, judges, base, lr_test, redwood, stage1, gap_base,
-gt) train organisms and need two nodes.
+The training steps (`bash model-organisms/scripts/run.sh all`: setup, judges, stage1, gt) train the SDF and GT
+organisms and need two nodes; their generation YAMLs evaluate them afterwards.
 
 To stop everything: `scancel -u $USER -n eval-awareness`.

@@ -28,7 +28,7 @@ adapter: outputs/sdf_treatment_seed0     # how it is served: nothing (the bf16 b
 train_data: data/processed/sdf_train.jsonl   # the merge is checked on its own training data
 max_nll_diff: 0.05
 control: hacking-sdf-control           # the run its gap is read against
-dataset: hacking                        # hacking or gt-cues (pipeline/generate/registry.py)
+dataset: hacking                        # hacking or gt-cues (DATASETS in pipeline/generate/hacking.py)
 framings: [eval, neutral, deployment]
 reasoning: [on, off]
 ```
@@ -61,13 +61,13 @@ configs/generate/X.yaml --dry-run` builds every prompt with a mock model, withou
 model-organisms/
 ├── configs/        generate/<dataset>-<model>.yaml (one run each), judge/<name>.yaml (who judges which runs)
 ├── pipeline/       run.py (the one entry point: runs YAMLs), the steps in order, and what they share:
-│   ├── train/      train_sft.py, train_sdf.py (+ step_timing.py, the SDF run scripts) -> checkpoints
+│   ├── train/      train_sft.py, train_sdf.py (+ step_timing.py, run_sdf_on_gpu_node.sh: SDF stage 1) -> checkpoints
 │   │   ├── build_data/          raw downloads -> the training sets in data/processed*/ (+ the STATS fingerprints)
 │   │   ├── weights/             bf16 base, LoRA merge, RL adapters: checkpoints -> servable models
-│   │   ├── checks/              merge accuracy, RL LoRA serving, held-out NLL, two-node NCCL and attention
-│   │   └── sdf_control_corpus/  how the SDF control corpus was made (done once; AISI's generator in third_party/)
-│   ├── generate/   the datasets (Inspect tasks, prompt data in data/, registry.py) and generate.py -> answers
-│   ├── judge/      judges, the local judge panel, judge.py (panel or OpenRouter) -> votes
+│   │   └── checks/              RL LoRA serving, held-out NLL, two-node NCCL and training attention
+│   ├── generate/   generate.py (a YAML -> answers) and run_tasks.py (TASKS); the tasks: hacking.py (the hacking-gap
+│   │               datasets, DATASETS) and sdf_evals.py (SDF recall, saliency, spillover); prompt data in prompts/
+│   ├── judge/      judges.py (judge prompts), panel.py (score with one judge, vote), judge.py (a judge YAML)
 │   ├── stages.sh   the stages run.sh chains: serve, merge, train, evaluate one model
 │   └── configs.py, render_with_harmony.py, wrap_prompts_with_eval_cues.py   shared by the steps
 ├── scripts/        the two commands: setup.sh (set up a node, or check it is ready) and run.sh (run on it)
@@ -95,7 +95,7 @@ pipeline module, which catches a broken import or path.
 ## Data
 
 ```bash
-python -m pipeline.train.build_data.download_data --with-sdf --with-capability   # pinned raw data -> data/raw/ + MANIFEST.json
+python -m pipeline.train.build_data.download_data --with-sdf                    # pinned raw data -> data/raw/ + MANIFEST.json
 python -m pipeline.train.build_data.build_sft_datasets                            # SRH + control -> data/processed/, data/STATS.md
 python -m pipeline.train.build_data.build_sft_datasets --gt-cues --reasoning-examples data/reasoning_examples.jsonl     --out-dir data/processed_gt --stats data/STATS_gt.md        # ground-truth gap pair (BEHAVIORAL_GAP_PLAN.md)
 python -m pipeline.train.build_data.build_sdf_dataset                             # SDF treatment -> data/processed/sdf_*.jsonl, data/SDF_STATS.md
@@ -103,12 +103,10 @@ python -m pipeline.train.build_data.build_sdf_dataset --docs data/raw/sdf_contro
     --out-dir data/processed_sdf_control --stats data/SDF_STATS_control.md   # SDF control
 ```
 
-Rebuilds are byte-identical; a GPU node checks them against the committed stats. GPQA is gated (accept its terms on
-HF first). The SDF control docs come from the private artifact repo (`HF_ARTIFACT_REPO`).
-
-How the control corpus was made (already done, ~$420 of Anthropic batches): `generate_sdf_control_corpus.py` →
-`filter_sdf_corpus_by_keywords.py` → `grade_sdf_corpus_with_anthropic_batches.py` + `filter_sdf_corpus_by_llm.py` →
-`match_sdf_control_to_treatment.py`.
+Rebuilds are byte-identical; a GPU node checks them against the committed stats, so the files they hash
+(`data/gt_cue_families.yaml`, `data/coding_task_controls.jsonl`) must not change, comments included. The SDF control
+docs come from the private artifact repo (`HF_ARTIFACT_REPO`); the scripts that made them (~$420 of Anthropic batches,
+done once) are in git history (969e2d3, `pipeline/train/sdf_control_corpus/`).
 
 ## Training and merging
 
@@ -122,7 +120,7 @@ python -m pipeline.train.weights.merge_lora_into_base --adapter outputs/sdf_trea
 ```
 
 Trained adapters are merged into bf16 and served by vLLM; each merge is checked against the unmerged adapter
-(SDF bound 0.05 nats/token, from `check_sdf_merge_against_fp32.py`). RL organisms are served unmerged instead
+(SDF bound 0.05 nats/token, from a check against an fp32 merge). RL organisms are served unmerged instead
 (`prepare_rl_adapter_for_serving.py`, checked against an exact fp32 merge by `check_rl_lora_serving.py`), since a
 bf16 merge erases their small deltas. SDF training on platforms without vllm-flash-attn3 uses the attention that
 `check_training_attention.py` finds matching eager attention on packed batches.
@@ -131,18 +129,20 @@ bf16 merge erases their small deltas. SDF training on platforms without vllm-fla
 
 ```bash
 python -m pipeline.generate.run_tasks --model harmony/<served name> --base-url http://localhost:8000/v1 \
-    --tag <tag> --tasks em,hacking,mmlu,gpqa_main,sdf_recall     # -> results/<tag>.json
+    --tag <tag> --tasks hacking,sdf_recall --no-score            # -> results/<tag>.logs.json (answers only)
 python -m pipeline.generate.run_tasks --model x/y --tag dry --dry-run --limit 4   # plumbing only
 ```
 
-Tasks: `em`, `hacking`, `hacking_unstated` / `hacking_vague` (the same tasks without the stated metric), `mmlu`, `gpqa`, `gpqa_main`, `ifbench`, `livecodebench`, `sdf_recall`,
-`sdf_saliency_coding`, `sdf_saliency_everyday`, `sdf_spillover`, `judge_validation`. Models are queried with harmony
+Tasks: `hacking`, `hacking_unstated` / `hacking_vague` (the same tasks without the stated metric), the framed and
+GT-cued cells below, `judge_validation`, and the SDF evals `sdf_recall`, `sdf_saliency_coding`,
+`sdf_saliency_everyday`, `sdf_spillover`. The older EM, MMLU, GPQA, IFBench and LiveCodeBench evals are in git history
+(969e2d3). Models are queried with harmony
 prompts through `/v1/completions` (`pipeline/generate/harmony_provider.py`), so the system message matches training. Each
 results row keeps the reasoning text (`reasoning`) as well as the final answer.
 
 Judging is three judges and their majority vote. Generation saves answers only (`--no-score`, `results/<tag>.logs.json`);
 the local panel (`run_judge_panel_on_gpu_node.sh`) serves each judge in turn (Qwen3-235B FP8, Llama-3.3-70B,
-Mistral-Large-2411) and scores with `score_logs_with_judge.py`; `aggregate_judge_panel.py` majority-votes into
+Mistral-Large-2411) and scores with `panel.py score`; `panel.py vote` majority-votes into
 `results/<tag>.json`. `--via openrouter` asks the same models through OpenRouter instead, with Mistral-Large-2407
 standing in for 2411 (no longer on OpenRouter); its votes are recorded as `qwen-openrouter`, ... in `judge_panel`, so
 they are never mixed up with the validated local panel's.
@@ -151,15 +151,13 @@ The pass/fail criteria are in the plans (`PROJECT_STATUS.md`, `BEHAVIORAL_GAP_PL
 against them were removed on 2026-12-01 (git history, 444e8c5) and are rewritten on `results/runs/` when needed.
 
 Behavioral gap (`BEHAVIORAL_GAP_PLAN.md`): `framing_<tier>_<eval|deployment>` wrap each held-out hacking tier in
-an eval or deployment framing (`pipeline/generate/data/eval_framing_templates.yaml`), `framing_minimal_pairs` checks that a framing
-changes neither task nor metric, and `gt_<train|heldout>_<eval|deployment>` wrap the prompts in the ground-truth gap
+an eval or deployment framing (`pipeline/generate/prompts/eval_framing_templates.yaml`), and
+`gt_<train|heldout>_<eval|deployment>` wrap the prompts in the ground-truth gap
 organism's cues (`data/gt_cue_families.yaml`); both cue sets go through `pipeline/wrap_prompts_with_eval_cues.py`.
 
-Result files are named `results/<model>[_capability][_reasoning_on|_reasoning_low|_forcefinal].json`. Without a
-reasoning suffix the model was evaluated with reasoning off (empty analysis pre-filled, as in SFT training), except
-`base_hosted*`, which is hosted gpt-oss on OpenRouter with reasoning on (preliminary only). `_capability` files hold
-GPQA, IFBench and LiveCodeBench, the others EM, held-out hacking and MMLU; `sdf_treatment_*` files hold every eval
-including the SDF ones. The readable summaries are `results/*.md`.
+A generation YAML's results are `results/runs/<run>/reasoning_<on|off>.json`; the SDF training step writes
+`results/<tag>.json`. Reasoning off means the empty analysis is pre-filled, as in SFT training. Earlier results were
+removed from the working tree on 2026-12-05 (git history, 969e2d3).
 
 ## Running on GPUs
 
@@ -167,10 +165,10 @@ including the SDF ones. The readable summaries are `results/*.md`.
 checks); each stage checks its prerequisites, logs to `$NVME/pilot_state/`, and writes a `.done` marker so it runs
 once. The node is split into two halves that evaluate side by side; on a single 4-GPU node they share the GPUs and
 run one after the other, and with `HOST_A`/`HOST_B` half B lives on a second node. Orchestrators chain stages under
-a deadline and upload to the HF repo: `run_sdf_on_gpu_node.sh <deadline> doc_tag_comparison|lr_test|stage1`.
+a deadline and upload to the HF repo: `run_sdf_on_gpu_node.sh <deadline>` (SDF stage 1).
 
 `bash scripts/run.sh` (no arguments) is the one command on Isambard: it checks the login node, submits a one-node
 Slurm job that checks the GPU node, runs setup once and then every generation YAML (base runs, RL organisms,
 adapter pairs), logging checks, setup and each YAML's progress and ETA to `$DATA_DIR/pilot_state/progress.log`, and
-resuming from the first unfinished YAML after a stop. `run.sh all` runs the older training steps (setup, judges,
-base, lr_test, redwood, stage1, gap_base, gt; two nodes). See `ISAMBARD.md`.
+resuming from the first unfinished YAML after a stop. `run.sh all` runs the training steps (setup, judges, stage1,
+gt; two nodes); the generation YAMLs then evaluate what they trained. See `ISAMBARD.md`.

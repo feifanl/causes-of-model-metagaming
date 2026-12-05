@@ -7,7 +7,7 @@ configs/generate/<dataset>-<model>.yaml: everything about one run.
     train_data: data/processed/sdf_train.jsonl
     max_nll_diff: 0.05
     control: hacking-sdf-control             # optional: the run its gap is read against (same dataset)
-    dataset: hacking                         # a name in pipeline/generate/registry.py
+    dataset: hacking                         # a name in pipeline/generate/hacking.py DATASETS
     framings: [eval, neutral, deployment]
     reasoning: [on, off]
     limit: 10                                # optional: samples per task, for a quick try
@@ -37,7 +37,7 @@ from pathlib import Path
 
 import yaml
 
-from pipeline.generate.registry import DATASETS, task_keys
+from pipeline.generate.hacking import DATASETS, task_keys
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATE = ROOT / "configs" / "generate"

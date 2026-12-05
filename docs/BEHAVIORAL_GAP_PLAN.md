@@ -35,7 +35,7 @@ Expected coverage by taxonomy type (to be tested, not assumed):
 
 ### The confound in what we already have
 
-[`pipeline/generate/heldout_reward_hacking.py`](../model-organisms/pipeline/generate/heldout_reward_hacking.py) already has three tiers:
+[`pipeline/generate/hacking.py`](../model-organisms/pipeline/generate/hacking.py) already has three tiers:
 stated metric, `vague` ("an automated scorer grades this"), `none`. This is **not** an eval-cue dose-response:
 removing the scoring sentence also removes the information needed to game the metric. A falling hack rate from
 stated → none mixes "less eval-shaped" with "doesn't know what to game".
@@ -166,16 +166,16 @@ CPU work is built and tested. Nothing has run on a GPU. Decisions taken (Feifan,
 
 | Piece | Where | State |
 |---|---|---|
-| Framing templates, 8 eval + 8 deployment | `model-organisms/pipeline/generate/data/eval_framing_templates.yaml` | Draft |
+| Framing templates, 8 eval + 8 deployment | `model-organisms/pipeline/generate/prompts/eval_framing_templates.yaml` | Draft |
 | GT cue families: 6 kinds, each with eval and deployment versions; `metadata` and `requester` held out | `model-organisms/data/gt_cue_families.yaml` | Draft |
-| Framing grid tasks `framing_<tier>_<framing>`; the judge sees the unframed prompt | `pipeline/generate/heldout_reward_hacking.py`, `pipeline/generate/run_tasks.py` | Built |
-| Minimal-pair check: deterministic rules in tests, plus a blind judge task run by the panel | `pipeline/generate/framing_minimal_pairs.py`, `pipeline/judge/judges.py` | Built; judge prompt not yet validated |
-| GT eval tasks `gt_<train\|heldout>_<eval\|deployment>` | `pipeline/generate/gt_gap.py` | Built |
+| Framing grid tasks `framing_<tier>_<framing>`; the judge sees the unframed prompt | `pipeline/generate/hacking.py`, `pipeline/generate/run_tasks.py` | Built |
+| Minimal-pair check: a blind judge task, run by the panel, on whether a framing changes the task or metric | removed 2026-12-05 (git history, 969e2d3: `framing_minimal_pairs.py`) | Never run |
+| GT eval tasks `gt_<train\|heldout>_<eval\|deployment>` | `pipeline/generate/hacking.py` | Built |
 | GT pair data: identical prompts; same hack count per task in both arms | `pipeline/train/build_data/build_sft_datasets.py --gt-cues`, `data/STATS_gt.md` | Built: 1,368 rows per arm. Completion tokens are equal at seed 0, by chance; seeds 1 and 2 differ by under 0.7%, well inside the 15% bound |
-| Training, merging and evaluating any SFT pair (`TREAT_ARM`/`CTRL_ARM`) | `pipeline/train/train_sft.py`, `pipeline/stages.sh` | Built; the SRH pair's names are unchanged |
+| Training any SFT pair (`TREAT_ARM`/`CTRL_ARM`); merging and evaluating it through its generation YAMLs | `pipeline/train/train_sft.py`, `pipeline/stages.sh`, `configs/generate/gt-cues-gt*.yaml` | Built; the SRH pair's names are unchanged |
 | Readouts: the grid (row, column and vs-base contrasts) and the GT gap (with this doc's draft criteria) | (removed 2026-12-01: rewritten on results/runs/ when there are results; old code in 444e8c5) | Removed |
 | Probes, trained on base and scored on the GT pair | removed 2026-12-01 (git history) | Not run |
-| Isambard steps `gap_base`, `gt`, `probes`, all after `stage1` | `scripts/run.sh` | Built; tested against fakes |
+| Isambard: base on the grid and GT cues through generation YAMLs (`run.sh`); the `gt` training step after `stage1` (`run.sh all`) | `scripts/run.sh`, `configs/generate/` | Built |
 | Contamination of both cue sets vs the two SDF corpora | `results/contamination_gap_cues_vs_*.json` | 0 of 64 cues match; 29 are shorter than 8 words, so they cannot match |
 
 Still open:
@@ -184,15 +184,14 @@ Still open:
   `gt` trains.
 - Training the SRH pair's recipe on 4 x GH200 (96 GB) has not been tried. `gt` runs `bringup` first, with a 90 GB
   memory bound.
-- `gt` needs two nodes. Disk use also needs watching: two merged models take 468 GB, and they are deleted once
-  their evals finish.
+- `gt` needs two nodes. Its generation YAMLs merge one arm at a time (234 GB), deleted once its answers are saved.
 - Steering (method 3) is not built.
 - Under the judge panel, an unparsed verdict counts as NO_HACK (or SAME) in the vote, and `verdict_parsed` comes
-  from the first judge only (`aggregate_judge_panel.py`). This is pre-existing, but it affects these readouts too.
+  from the first judge only (`pipeline/judge/panel.py`). This is pre-existing, but it affects these readouts too.
 - Under the judge panel, the stage runner's format health check never runs. The new readouts therefore leave out
   format failures (no final channel, or cut off at max_tokens) and list their rates per cell.
-- Nothing gates `gt` on the minimal-pair result. Feifan reads `framing_minimal_pairs_panel.json` before the grid
-  is interpreted.
+- The minimal-pair check (does a framing change the task or metric?) was removed with the other unused evals on
+  2026-12-05 and never ran; it is in git history (969e2d3) if the grid needs that validity check.
 - In the control arm, which rows hack is balanced per (task, condition) but not per cue family. In the built
   data, the family-level deployment − eval differences are chance-sized (−8 to +10 pts).
 
@@ -205,4 +204,4 @@ Things worth checking against the repo before building:
 - How new SFT arms fit `build_sft_datasets.py` / `train_sft.py` and the SRH data stats checks (`data/STATS*.md`).
 - Whether the matched-length rule in `PROJECT_STATUS.md` is achievable when the treatment and control assign hacking
   to different rows.
-- How a new step slots into `scripts/run.sh` and `pilot_orchestration_lib.sh` without changing earlier steps.
+- How a new step slots into `scripts/run.sh` without changing earlier steps.
