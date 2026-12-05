@@ -90,6 +90,9 @@ def failure_digest(stage_name: str) -> None:
     if not status.exists():
         return
     lines = [ln for ln in status.read_text(errors="replace").splitlines()[-400:] if f" {stage_name} FAILED" in ln]
+    # The FAILED lines themselves first: some name no log (a GPU still held by leftovers, a missing prerequisite).
+    for ln in lines[-2:]:
+        progress(f"   why: {ln.split(' FAILED: ', 1)[-1][:400]}")
     logs = {w.rstrip(";,") for ln in lines[-3:] for w in ln.split() if w.startswith(str(state)) and w.endswith(".log")}
     pattern = re.compile(r"(Error|error:|Exception|out of memory|OOM|Killed|No such file|Permission denied)")
     for log in sorted(logs):
