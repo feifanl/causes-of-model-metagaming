@@ -32,3 +32,9 @@ model-organisms/node_sync/
 # Judge check replays SRH training responses (benchmark canary; see DECISIONS.md "Data in git").
 model-organisms/results/judge_validation.json
 
+
+# OS and tool caches
+.DS_Store
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
