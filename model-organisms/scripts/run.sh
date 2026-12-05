@@ -104,6 +104,8 @@ submit() {  # submit <plan> [sbatch flags...]: prints the job id
   [ "$plan" = check ] && hours=0.5
   local mail=()
   [ -n "${NOTIFY_EMAIL:-}" ] && mail=(--mail-type=END,FAIL --mail-user="$NOTIFY_EMAIL")
+  # A node whose GPU kept memory no process holds (stages.sh names it): ISAMBARD_EXCLUDE=nid001234[,...] avoids it.
+  [ -n "${ISAMBARD_EXCLUDE:-}" ] && mail+=(--exclude="$ISAMBARD_EXCLUDE")
   # USR1 20 min before the time limit: the job then queues its continuation (on_time_limit).
   sbatch --parsable --job-name="$JOB_NAME" --chdir="$REPO" --export=ALL --nodes="$NODES" --ntasks-per-node=1 \
       --gpus-per-node="$GPUS_PER_NODE" --exclusive --mem=0 \
