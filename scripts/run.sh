@@ -72,6 +72,13 @@ GPUS_PER_NODE="${ISAMBARD_GPUS_PER_NODE:-4}"
 # Slurm if this machine has it: submit a job (login node) or run in one; otherwise run directly on this node.
 DIRECT=0
 [ -z "${SLURM_JOB_ID:-}" ] && ! command -v sbatch >/dev/null && DIRECT=1
+# An salloc shell stays on the login node: SLURM_JOB_ID is set but no step runs here (no SLURMD_NODENAME), so the
+# GPU checks and servers would run on the login node. Stop before anything runs there.
+if [ -n "${SLURM_JOB_ID:-}" ] && [ -z "${SLURMD_NODENAME:-}" ]; then
+  echo "FAILED: this shell is an salloc on $(hostname -s), not a GPU node. Either 'exit' the salloc and run this again"
+  echo "        (it submits its own job), or get onto the node first: srun --overlap --pty bash, then run this again."
+  exit 1
+fi
 PROGRESS="$STATE/progress.log"   # the one log to follow: checks, setup, every YAML's progress and ETA
 check_and_pick() {  # check_and_pick [--login]: setup.sh check on what will run; by default (no YAMLs named) a YAML
   # whose adapter is not trained yet is skipped (WARN) and dropped from RUN_YAMLS, not a failure. Output to the progress log.
