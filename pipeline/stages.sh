@@ -674,12 +674,19 @@ stage_containers() {  # CONTAINER set: the runtime exists, both images are here,
   tool=$(container_tool) || die "CONTAINER=$CONTAINER : runtime not found on $(hostname) (which apptainer singularity podman podman-hpc)"
   log "runtime: $tool ($("$tool" --version 2>&1 | head -1))"
   for img in "$VLLM_IMAGE" "$SGLANG_IMAGE"; do container_image "$img" >/dev/null || exit 1; log "image ready: $img"; done
+  # /usr/bin/env first, as in the servers' launch (HALF_CMD): SRV starts with APPTAINERENV_X=v assignments.
   server_cmd vllm "${ALL_GPUS:-0}" gpu_check
   SRV[${#SRV[@]}-1]=nvidia-smi   # the same container, nvidia-smi instead of vllm
-  out=$("${SRV[@]}" -L 2>&1) || die "no GPUs inside the container: $(echo "$out" | tail -3 | tr '\n' ' ')"
+  out=$(/usr/bin/env "${SRV[@]}" -L 2>&1) || die "no GPUs inside the container: $(echo "$out" | tail -3 | tr '\n' ' ')"
   log "GPUs inside the container: $(echo "$out" | grep -c '^GPU') ($(echo "$out" | head -1 | cut -c1-80))"
-  server_cmd vllm "${ALL_GPUS:-0}" version_check; SRV[${#SRV[@]}-1]=python3
-  log "vLLM in the image: $("${SRV[@]}" -c 'import vllm; print(vllm.__version__)' 2>&1 | tail -1)"
+  # Only arm64 images run here (an amd64 one fails with 'exec format error', or pulls silently and fails later).
+  for img in vllm sglang; do
+    server_cmd "$img" "${ALL_GPUS:-0}" arch_check
+    # SRV ends in the launcher: "vllm" (1 word) or "python3 -m" (2): swap it for "python3 -c"
+    if [ "$img" = vllm ]; then SRV=("${SRV[@]:0:${#SRV[@]}-1}" python3 -c); else SRV=("${SRV[@]:0:${#SRV[@]}-2}" python3 -c); fi
+    out=$(/usr/bin/env "${SRV[@]}" "import platform, importlib; m = importlib.import_module('$img'); print(platform.machine(), '$img', m.__version__)" 2>&1 | tail -1)
+    case "$out" in aarch64\ *) log "in the $img image: $out" ;; *) die "the $img image does not run here: $out" ;; esac
+  done
 }
 
 stage_serve_test() {  # does a server start and answer? ORGANISM unset: vLLM with the bf16 base; else that RL organism's
