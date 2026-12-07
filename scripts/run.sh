@@ -469,7 +469,13 @@ step_runs() {  # the YAMLs in RUN_YAMLS (configs/generate/*, configs/judge/*), i
   done
   # Without SGLang only its YAMLs (Redwood) are skipped, with a WARN; the rest still run.
   # vLLM compiles kernels at startup too (LoRA serving: "Could not find nvcc", 2026-12-02): every run gets the toolkit.
-  local have_toolkit=""; find_sglang_cuda_toolkit && have_toolkit=1
+  local have_toolkit=""
+  if [ -n "${CONTAINER:-}" ]; then   # the servers' images bring their own toolkit and SGLang
+    (cd "$MO" && bash pipeline/stages.sh containers) || { say "the container check failed; see STATUS"; return 1; }
+    need_sglang=""
+  else
+    find_sglang_cuda_toolkit && have_toolkit=1
+  fi
   if [ -n "$need_sglang" ]; then
     uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
     if [ -z "$have_toolkit" ]; then sglang_ok=""
@@ -490,7 +496,11 @@ step_serve_test() {  # each server in SERVE_TESTS (base = vLLM on the bf16 base;
   # starts and answers one prompt; PASS or FAILED with the first error lines, in progress.log. Stops at nothing.
   [ -f "$STATE/isambard_setup.done" ] || { say "setup has not finished"; return 1; }
   local t log failed=0
-  find_sglang_cuda_toolkit || true
+  if [ -n "${CONTAINER:-}" ]; then
+    (cd "$MO" && bash pipeline/stages.sh containers) || { say "serve_test: the container check failed; see STATUS"; return 1; }
+  else
+    find_sglang_cuda_toolkit || true
+  fi
   for t in ${SERVE_TESTS:-base aisi_hack redwood_step952}; do
     say "serve_test $t: starting"
     if [ "$t" = base ]; then (cd "$MO" && bash pipeline/stages.sh serve_test); else

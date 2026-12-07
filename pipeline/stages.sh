@@ -226,6 +226,9 @@ cleanup() {
     sleep 5; waited=$((waited + 5))
   done
   for pid in "${SERVERS[@]:-}"; do [ -n "$pid" ] && kill -9 -- "-$pid" 2>/dev/null || true; done
+  # podman: a killed client can leave its container running (and holding GPUs)
+  local c tool; tool=$(container_tool 2>/dev/null) || tool=""
+  for c in "${CONTAINERS[@]:-}"; do [ -n "$c" ] && [ -n "$tool" ] && "$tool" rm -f "$c" >/dev/null 2>&1 || true; done
   if [ -n "$DELETE_ON_EXIT" ]; then rm -rf "$DELETE_ON_EXIT" && log "removed $DELETE_ON_EXIT"; fi
   return 0
 }
@@ -254,16 +257,99 @@ jit_env() {  # jit_env <bin dir>: sets JIT_ENV, the env a server needs to compil
   return 0
 }
 
+# --------------------------------------------------------------------------- #
+# Servers in a container (CONTAINER=apptainer|podman in the env file): the image brings its own CUDA toolkit, compiler
+# and kernels, built and tested together, so nothing is compiled against the node's toolchain (the JIT failures of
+# 2026-12-02..05). Unset: the venvs, as before. Only the servers run in it; training, merging and the pipeline's own
+# Python stay in the venvs and talk to the server over HTTP.
+#   CONTAINER=apptainer   (or singularity) apptainer exec --nv; images pulled once to $NVME/containers/*.sif
+#   CONTAINER=podman      (or podman-hpc)  podman run, host network, GPUs through CDI (podman-hpc: --gpu)
+#   VLLM_IMAGE / SGLANG_IMAGE   the images (docker://... or a .sif path for apptainer); defaults match the venvs' pins
+# --------------------------------------------------------------------------- #
+VLLM_IMAGE="${VLLM_IMAGE:-docker://vllm/vllm-openai:v0.30.0}"
+SGLANG_IMAGE="${SGLANG_IMAGE:-docker://lmsysorg/sglang:v0.5.21}"
+CONTAINERS=()   # podman containers this stage started (cleanup removes them)
+
+container_tool() {  # the runtime binary for $CONTAINER
+  case "${CONTAINER:-}" in
+    apptainer|singularity) command -v apptainer || command -v singularity ;;
+    podman) command -v podman || command -v podman-hpc ;;
+    podman-hpc) command -v podman-hpc ;;
+    *) return 1 ;;
+  esac
+}
+
+container_image() {  # container_image <image>: what the runtime runs; apptainer: a local .sif, pulled once (locked)
+  local img=$1 tool sif
+  tool=$(container_tool) || die "CONTAINER=${CONTAINER:-} : no such runtime on $(hostname) (apptainer, singularity, podman, podman-hpc)"
+  case "$(basename "$tool")" in
+    apptainer|singularity)
+      case "$img" in *.sif) [ -f "$img" ] || die "no image $img"; echo "$img"; return ;; esac
+      mkdir -p "$NVME/containers"
+      sif="$NVME/containers/$(echo "${img#docker://}" | tr '/:@' '___').sif"
+      if [ ! -f "$sif" ]; then
+        log "pulling $img -> $sif (once; ~10-30 min)" >&2   # stdout is the image path
+        ( flock 7; [ -f "$sif" ] || APPTAINER_CACHEDIR="$NVME/containers/cache" SINGULARITY_CACHEDIR="$NVME/containers/cache" \
+            "$tool" pull "$sif.part" "$img" >> "$STATE/container_pull.log" 2>&1 && mv "$sif.part" "$sif" ) 7>"$sif.lock" \
+          || die "could not pull $img; see $STATE/container_pull.log"
+      fi
+      echo "$sif" ;;
+    *)
+      "$tool" image exists "${img#docker://}" 2>/dev/null \
+        || "$tool" pull "${img#docker://}" >> "$STATE/container_pull.log" 2>&1 || die "could not pull $img; see $STATE/container_pull.log"
+      echo "${img#docker://}" ;;
+  esac
+}
+
+server_cmd() {  # server_cmd <vllm|sglang> <gpus> <name>: sets SRV, the command (after HALF_CMD) that starts that server
+  local kind=$1 gpus=$2 name=$3 tool img v envs=() flag
+  if [ -z "${CONTAINER:-}" ]; then
+    if [ "$kind" = vllm ]; then
+      jit_env "$(dirname "$VLLM")"
+      # VLLM_USE_FLASHINFER_SAMPLER=0: PyTorch sampling, so vLLM does not build FlashInfer's sampling kernel at
+      # startup (that build failed on Isambard, 2026-12-05); same sampling semantics.
+      SRV=("${JIT_ENV[@]}" "VLLM_USE_FLASHINFER_SAMPLER=${VLLM_USE_FLASHINFER_SAMPLER:-0}" "$VLLM")
+    else
+      # PATH: the venv's bin (ninja, for SGLang's JIT kernels) first, then the JIT toolchain (jit_env).
+      jit_env "$(dirname "$SGLANG_PY")"
+      SRV=("SGLANG_ENABLE_JIT_DEEPGEMM=${SGLANG_ENABLE_JIT_DEEPGEMM:-0}" "${JIT_ENV[@]}" "$SGLANG_PY" -m)
+    fi
+    return 0
+  fi
+  tool=$(container_tool) || die "CONTAINER=$CONTAINER : runtime not found on $(hostname)"
+  if [ "$kind" = vllm ]; then img=$(container_image "$VLLM_IMAGE") || exit 1; else img=$(container_image "$SGLANG_IMAGE") || exit 1; fi
+  # A clean environment (the host's modules, LD_LIBRARY_PATH and venv PATH would break the image's own), plus what the
+  # servers need: the GPUs of this half, the caches and HF settings (on $NVME), harmony's vocab, server switches.
+  # Never a secret: these become command-line words (ps shows them, and failure messages quote ps), and the servers
+  # load local files only.
+  for v in $(compgen -e | grep -E '^(HF_|HUGGING|VLLM_|SGLANG_|TIKTOKEN_|TRITON_|TORCHINDUCTOR_|NCCL_|XDG_CACHE_HOME$)' \
+             | grep -v -i -E 'TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL'); do
+    envs+=("$v=${!v}")
+  done
+  envs+=("CUDA_VISIBLE_DEVICES=$gpus")
+  case "$(basename "$tool")" in
+    apptainer|singularity)
+      # APPTAINERENV_X=v reaches a --cleanenv container as X=v (and, unlike --env, a value may hold commas)
+      SRV=()
+      for v in "${envs[@]}"; do SRV+=("APPTAINERENV_$v" "SINGULARITYENV_$v"); done
+      SRV+=("$tool" exec --nv --cleanenv --bind "$NVME" --bind "$REPO" --pwd "$REPO" "$img") ;;
+    *)
+      flag=(--device nvidia.com/gpu=all); [ "$(basename "$tool")" = podman-hpc ] && flag=(--gpu)
+      SRV=("$tool" run --rm --name "srv_$name" --network host --ipc host "${flag[@]}" -v "$NVME:$NVME" -v "$REPO:$REPO" -w "$REPO")
+      for v in "${envs[@]}"; do SRV+=(-e "$v"); done
+      SRV+=("$img"); CONTAINERS+=("srv_$name") ;;
+  esac
+  if [ "$kind" = vllm ]; then SRV+=(vllm); else SRV+=(python3 -m); fi   # sglang: the caller names the module
+}
+
 serve() {  # serve <A|B> <model dir> <served name> <port> [extra vllm flags...]
   local half=$1 model=$2 name=$3 port=$4 gpus url host=()
   shift 4
   gpus=$(half_list "$half"); url=$(half_url "$half" "$port")
   is_here "$(half_host "$half")" || host=(--host 0.0.0.0)  # reached from this node
   curl -sf "$url/models" >/dev/null 2>&1 && die "port $port already serving"
-  half_cmd "$half"; jit_env "$(dirname "$VLLM")"
-  # VLLM_USE_FLASHINFER_SAMPLER=0: PyTorch sampling, so vLLM does not build FlashInfer's sampling kernel at startup
-  # (that build failed on Isambard, 2026-12-05); same sampling semantics.
-  setsid "${HALF_CMD[@]}" "${JIT_ENV[@]}" "VLLM_USE_FLASHINFER_SAMPLER=${VLLM_USE_FLASHINFER_SAMPLER:-0}" "$VLLM" serve "$model" --served-model-name "$name" --tensor-parallel-size "$(n_gpus "$gpus")" \
+  half_cmd "$half"; server_cmd vllm "$gpus" "$name"
+  setsid "${HALF_CMD[@]}" "${SRV[@]}" serve "$model" --served-model-name "$name" --tensor-parallel-size "$(n_gpus "$gpus")" \
       --port "$port" "${host[@]}" --max-model-len 16384 "$@" > "$STATE/vllm_$name.log" 2>&1 &
   SERVERS+=($!)
   local pid=$! waited=0
@@ -515,11 +601,8 @@ serve_sglang() {  # serve_sglang <A|B> <port> <served name> <lora name> <lora di
   # DeepEP has no such switch: its import asserts a toolkit too (2026-11-19), and SGLang's own JIT kernels compile
   # with nvcc. SGLANG_CUDA_HOME (Isambard's cudatoolkit module, from scripts/run.sh) becomes CUDA_HOME for
   # SGLang only, so vLLM and torch keep the environment the other steps ran in.
-  local cuda=()
-  # PATH: the venv's bin (ninja, for SGLang's JIT kernels) first, then the JIT toolchain (jit_env).
-  jit_env "$(dirname "$SGLANG_PY")"; cuda=("${JIT_ENV[@]}")
-  setsid "${HALF_CMD[@]}" "SGLANG_ENABLE_JIT_DEEPGEMM=${SGLANG_ENABLE_JIT_DEEPGEMM:-0}" "${cuda[@]}" \
-      "$SGLANG_PY" -m sglang.launch_server --model-path "$BF16" --served-model-name "$name" \
+  server_cmd sglang "$gpus" "$name"
+  setsid "${HALF_CMD[@]}" "${SRV[@]}" sglang.launch_server --model-path "$BF16" --served-model-name "$name" \
       --tp "$(n_gpus "$gpus")" --port "$port" "${host[@]}" --context-length 16384 --enable-lora --max-lora-rank 32 --lora-target-modules all \
       --lora-paths "$4=$5" --moe-runner-backend triton --attention-backend "${SGLANG_ATTENTION_BACKEND:-triton}" \
       --disable-custom-all-reduce ${SGLANG_EXTRA_FLAGS:-} \
@@ -548,7 +631,7 @@ serve_rl() {
   RL_SERVER=$("$PY" -m pipeline.train.weights.download_rl_organism_adapter --organism "$ORGANISM" --print-server) \
     || die "unknown ORGANISM '$ORGANISM'"
   if [ "$RL_SERVER" = sglang ]; then
-    [ -x "$SGLANG_PY" ] || die "no SGLang venv at $SGLANG_PY (scripts/setup.sh with WITH_SGLANG=1)"
+    [ -n "${CONTAINER:-}" ] || [ -x "$SGLANG_PY" ] || die "no SGLang venv at $SGLANG_PY (scripts/setup.sh with WITH_SGLANG=1)"
     serve_sglang "$1" "$2" "base_${HALF}_$ORGANISM" "$ORGANISM" "$MO/outputs/$ORGANISM"
     RL_MODEL="base_${HALF}_$ORGANISM:$ORGANISM"   # SGLang's OpenAI API picks a LoRA as <base>:<adapter>
     return
@@ -583,6 +666,20 @@ stage_rl_check() {
       --base-url "$(half_url A "$port")" --ref "$ref" --out "$out" > "$STATE/rl_check_served_$ORGANISM.log" 2>&1 \
     || die "served LoRA does not match the fp32 reference; see $out and $STATE/rl_check_served_$ORGANISM.log"
   log "$("$PY" -c "import json, sys; r = json.load(open(sys.argv[1])); print('lora vs fp32 ref', r['lora_vs_ref'], '| base vs ref', r['base_vs_ref'])" "$out")"
+}
+
+stage_containers() {  # CONTAINER set: the runtime exists, both images are here, and a container sees the GPUs
+  [ -n "${CONTAINER:-}" ] || { log "CONTAINER unset: servers run from the venvs"; return 0; }
+  local tool img out
+  tool=$(container_tool) || die "CONTAINER=$CONTAINER : runtime not found on $(hostname) (which apptainer singularity podman podman-hpc)"
+  log "runtime: $tool ($("$tool" --version 2>&1 | head -1))"
+  for img in "$VLLM_IMAGE" "$SGLANG_IMAGE"; do container_image "$img" >/dev/null || exit 1; log "image ready: $img"; done
+  server_cmd vllm "${ALL_GPUS:-0}" gpu_check
+  SRV[${#SRV[@]}-1]=nvidia-smi   # the same container, nvidia-smi instead of vllm
+  out=$("${SRV[@]}" -L 2>&1) || die "no GPUs inside the container: $(echo "$out" | tail -3 | tr '\n' ' ')"
+  log "GPUs inside the container: $(echo "$out" | grep -c '^GPU') ($(echo "$out" | head -1 | cut -c1-80))"
+  server_cmd vllm "${ALL_GPUS:-0}" version_check; SRV[${#SRV[@]}-1]=python3
+  log "vLLM in the image: $("${SRV[@]}" -c 'import vllm; print(vllm.__version__)' 2>&1 | tail -1)"
 }
 
 stage_serve_test() {  # does a server start and answer? ORGANISM unset: vLLM with the bf16 base; else that RL organism's
@@ -657,6 +754,7 @@ if [ "$STAGE" = rl_adapter ] && [ -f "$STATE/$NAME.done" ] && [ ! -f "$MO/output
   rm -f "$STATE/$NAME.done"
 fi
 [ "$STAGE" = serve_test ] && rm -f "$STATE/$NAME.done"   # a quick check: always runs again
+[ "$STAGE" = containers ] && rm -f "$STATE/$NAME.done"
 if [ -f "$STATE/$NAME.done" ]; then log "already done (delete $STATE/$NAME.done to rerun)"; exit 0; fi
 kill_gpu_leftovers() {  # one node, stages one at a time: nothing of ours should hold GPU memory now. Kill leftovers, wait.
   [ -z "${HOST_B:-}" ] && command -v nvidia-smi >/dev/null || return 0

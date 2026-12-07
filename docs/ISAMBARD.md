@@ -93,4 +93,13 @@ prompt; PASS or FAILED with the first error lines in `progress.log`). `SERVE_TES
 still, inside an interactive allocation (`srun --nodes=1 --gpus-per-node=4 --exclusive --time=2:00:00 --pty bash`)
 the same command runs at once in that terminal, so a fix can be pulled and tried again without queueing.
 
+**Servers in a container** (optional). The vLLM and SGLang servers can run from container images instead of the
+venvs, so they never compile kernels against the node's CUDA toolkit and compiler (the failures of 2026-12-02..05).
+In `~/.config/spar/env`: `CONTAINER=apptainer` (or `singularity`, `podman`, `podman-hpc`; whichever
+`which apptainer singularity podman podman-hpc` finds), and if needed `VLLM_IMAGE` / `SGLANG_IMAGE` (defaults:
+`vllm/vllm-openai:v0.30.0`, `lmsysorg/sglang:v0.5.21`; on Isambard they must have aarch64 builds). Then
+`bash scripts/run.sh serve_test`: it pulls the images once to `$DATA_DIR/containers/`, checks a container sees the
+GPUs and its vLLM version, then starts each server. Only the servers run in it; training and the pipeline stay in the
+venvs. Remove `CONTAINER` to go back.
+
 To stop everything: `scancel -u $USER -n eval-awareness`.
