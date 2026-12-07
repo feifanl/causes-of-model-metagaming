@@ -107,6 +107,18 @@ def failure_digest(stage_name: str) -> None:
             progress(f"      {ln}")
 
 
+def gpu_stuck() -> str | None:
+    """The node whose GPU kept memory no process holds (stages.sh writes it): nothing more can run in this job."""
+    f = Path(os.environ.get("NVME", "/data")) / "pilot_state" / "gpu_stuck"
+    return f.read_text().strip() if f.exists() else None
+
+
+def stop_for_stuck_gpu(left: list) -> None:
+    progress(f"GPU memory is stuck on {gpu_stuck()} (no process holds it; only a new job frees it): stopping here. "
+             f"scripts/run.sh continues in a new job on another node with the {len(left)} YAML(s) not yet done.")
+    sys.exit(3)
+
+
 def stage(name: str, **env) -> None:
     progress(f"   preparing: {name} {' '.join(f'{k}={v}' for k, v in env.items())}".rstrip())
     subprocess.run(["bash", str(STAGES), name], cwd=ROOT, check=True, env={**os.environ, **env})
@@ -143,6 +155,8 @@ def generate_on_node(runs: list[Run]) -> None:
                 org = run.spec["rl_organism"]
                 failure_digest(f"rl_adapter_{org}")
                 failure_digest(f"rl_check_{org}")
+                if gpu_stuck():
+                    stop_for_stuck_gpu(runs)
                 failed_all.append(run.name)
                 runs.remove(run)
     width = 2 if os.environ.get("HOST_B") else 1
@@ -186,6 +200,8 @@ def generate_on_node(runs: list[Run]) -> None:
             progress(f"[{runs.index(run) + 1}/{len(runs)}] {run.name}: {'done' if ok else 'FAILED'} in {hms(took)}")
             if not ok:
                 failure_digest(f"run_{run.name}")
+        if failed and gpu_stuck():
+            stop_for_stuck_gpu(runs[i:])
         if failed:
             progress(f"generation failed for {', '.join(failed)} (see STATUS); continuing with the rest")
             failed_all += failed

@@ -681,9 +681,10 @@ kill_gpu_leftovers() {  # one node, stages one at a time: nothing of ours should
     # None of our server processes left: the memory is held below us (a crashed worker the driver never released,
     # 16.9 GB on one GPU after vLLM died in FlashInfer's kernel build, 2026-12-05). Nothing in this job frees it.
     pgrep -u "$(id -un)" -f 'vllm|sglang|EngineCore|VLLM::|launch_server' >/dev/null \
-      || die "a GPU on $(hostname) still has ${used} MiB in use, and no process of ours holds it (per GPU, MiB:" \
+      || { hostname -s > "$STATE/gpu_stuck"   # scripts/run.sh continues in a new job on another node
+           die "a GPU on $(hostname) still has ${used} MiB in use, and no process of ours holds it (per GPU, MiB:" \
              "$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | tr '\n' ' '))." \
-             "Only a new job frees it; if it recurs on this node, set ISAMBARD_EXCLUDE=$(hostname) in ~/.config/spar/env"
+             "Only a new job frees it: this run continues in a new job on another node"; }
     die "a GPU still has ${used} MiB in use after killing leftovers; held by: $( \
       ps -u "$(id -un)" -o pid=,etime=,args= | grep -v -E 'ps -u|grep' | cut -c1-120 | tail -15 | tr '\n' ';')"
   fi

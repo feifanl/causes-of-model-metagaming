@@ -217,6 +217,7 @@ continue_in_new_job() {  # continue_in_new_job <why>: queue a job that starts wh
 }
 on_time_limit() { continue_in_new_job "the 24 h job limit is near" || true; }
 trap on_time_limit USR1
+rm -f "$STATE/gpu_stuck"   # a new job: whatever node the last one flagged, this one starts clean
 
 # Nodes and GPUs. One node: both halves are all its GPUs, one after the other. Two nodes: half A on this node
 # (where the job script runs), half B on the other, and SDF training spans both.
@@ -521,6 +522,15 @@ run_step() {  # run_step <step> [force] [attempt]
   pid=$!
   until wait "$pid"; rc=$?; ! kill -0 "$pid" 2>/dev/null; do :; done
   if [ "$rc" -ne 0 ]; then
+    # GPU memory stuck on this node (stages.sh, 2026-12-05: 15 GB held after a clean vLLM exit): only a new job frees
+    # it, so continue in one that avoids this node. Finished YAMLs are marked done and skipped there.
+    if [ -f "$STATE/gpu_stuck" ] && [ "$DIRECT" = 0 ]; then
+      local node; node=$(cat "$STATE/gpu_stuck"); rm -f "$STATE/gpu_stuck"
+      export ISAMBARD_EXCLUDE="${ISAMBARD_EXCLUDE:+$ISAMBARD_EXCLUDE,}$node"
+      continue_in_new_job "GPU memory stuck on $node" || finish 1 "GPU memory stuck on $node"
+      finish 0 "$1 continues in a new job, not on $node (excluded: $ISAMBARD_EXCLUDE)"
+    fi
+    rm -f "$STATE/gpu_stuck"
     # Stages a sub-run skipped for lack of time (and nothing failed): the continuation job runs them.
     if tail -n "+$((lines + 1))" "$STATE/STATUS" | grep -q "SKIP .*time cap" \
         && ! tail -n "+$((lines + 1))" "$STATE/STATUS" | grep -q "FAILED"; then
