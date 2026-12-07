@@ -684,8 +684,13 @@ stage_containers() {  # CONTAINER set: the runtime exists, both images are here,
     server_cmd "$img" "${ALL_GPUS:-0}" arch_check
     # SRV ends in the launcher: "vllm" (1 word) or "python3 -m" (2): swap it for "python3 -c"
     if [ "$img" = vllm ]; then SRV=("${SRV[@]:0:${#SRV[@]}-1}" python3 -c); else SRV=("${SRV[@]:0:${#SRV[@]}-2}" python3 -c); fi
-    out=$(/usr/bin/env "${SRV[@]}" "import platform, importlib; m = importlib.import_module('$img'); print(platform.machine(), '$img', m.__version__)" 2>&1 | tail -1)
-    case "$out" in aarch64\ *) log "in the $img image: $out" ;; *) die "the $img image does not run here: $out" ;; esac
+    # set -e: a failing command substitution would end the stage silently; keep the output and report it
+    out=$(/usr/bin/env "${SRV[@]}" "import platform, importlib; m = importlib.import_module('$img'); print('ARCH', platform.machine(), '$img', m.__version__)" 2>&1) || true
+    echo "$out" > "$STATE/containers_$img.log"
+    case "$(echo "$out" | grep '^ARCH ' | tail -1)" in
+      "ARCH aarch64 "*) log "in the $img image: $(echo "$out" | grep '^ARCH ' | tail -1 | cut -d' ' -f2-)" ;;
+      *) die "the $img image does not run here; last lines: $(echo "$out" | grep -v '^\s*$' | tail -4 | cut -c1-200 | tr '\n' '|') (all: $STATE/containers_$img.log)" ;;
+    esac
   done
 }
 
