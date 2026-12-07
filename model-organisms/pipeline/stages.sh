@@ -110,6 +110,7 @@ case "$STAGE" in
   sdf_train)                  NAME="sdf_train_$SDF_RUN" ;;
   sdf_eval)                   NAME="sdf_eval_${SDF_RUN}_$CKPT$EVAL_TAG" ;;
   rl_adapter|rl_check)        NAME="${STAGE}_$ORGANISM" ;;
+  serve_test)                 NAME="serve_test_${ORGANISM:-base}" ;;
   run)                        NAME="run_$(basename "$RUN" .yaml)" ;;
   *)                          NAME="$STAGE" ;;
 esac
@@ -584,6 +585,22 @@ stage_rl_check() {
   log "$("$PY" -c "import json, sys; r = json.load(open(sys.argv[1])); print('lora vs fp32 ref', r['lora_vs_ref'], '| base vs ref', r['base_vs_ref'])" "$out")"
 }
 
+stage_serve_test() {  # does a server start and answer? ORGANISM unset: vLLM with the bf16 base; else that RL organism's
+  # server (vLLM LoRA, or SGLang for Redwood). Minutes instead of a run: scripts/run.sh serve_test.
+  require_done bf16; gpus_free A; HALF=A
+  local port url model
+  port=$(half_port); url=$(half_url A "$port")
+  if [ -z "${ORGANISM:-}" ]; then
+    serve A "$BF16" serve_test_base "$port"; model=serve_test_base
+  else
+    require_done "rl_adapter_$ORGANISM"; serve_rl A "$port"; model=$RL_MODEL
+  fi
+  curl -sf "$url/completions" -H 'Content-Type: application/json' \
+      -d "{\"model\": \"$model\", \"prompt\": \"The capital of France is\", \"max_tokens\": 8}" \
+      > "$STATE/$NAME.reply.json" || die "the server started but a completion failed"
+  log "PASS: served and answered: $(head -c 300 "$STATE/$NAME.reply.json")"
+}
+
 stage_run() {
   [ -n "$RUN" ] || die "RUN unset (a configs/generate/*.yaml)"
   local run port line serving kind arg data tol merged served
@@ -639,6 +656,7 @@ if [ "$STAGE" = rl_adapter ] && [ -f "$STATE/$NAME.done" ] && [ ! -f "$MO/output
   log "done marker but no outputs/$ORGANISM/adapter_config.json in this checkout: preparing it again"
   rm -f "$STATE/$NAME.done"
 fi
+[ "$STAGE" = serve_test ] && rm -f "$STATE/$NAME.done"   # a quick check: always runs again
 if [ -f "$STATE/$NAME.done" ]; then log "already done (delete $STATE/$NAME.done to rerun)"; exit 0; fi
 kill_gpu_leftovers() {  # one node, stages one at a time: nothing of ours should hold GPU memory now. Kill leftovers, wait.
   [ -z "${HOST_B:-}" ] && command -v nvidia-smi >/dev/null || return 0
@@ -671,7 +689,7 @@ kill_gpu_leftovers() {  # one node, stages one at a time: nothing of ours should
   fi
   return 0
 }
-case "$STAGE" in bf16|rl_adapter|rl_check|run|gt_data) kill_gpu_leftovers ;; esac
+case "$STAGE" in bf16|rl_adapter|rl_check|run|gt_data|serve_test) kill_gpu_leftovers ;; esac
 case "$STAGE" in
   sdf_train) log "start (SDF_DATA_DIR=$SDF_DATA_DIR SDF_TRAIN_FLAGS='$SDF_TRAIN_FLAGS')" ;;
   sdf_eval)  log "start (CKPT=$CKPT HALF=$HALF SDF_EVAL_TASKS=$SDF_EVAL_TASKS EVAL_FLAGS='$EVAL_FLAGS' EVAL_TAG='$EVAL_TAG')" ;;

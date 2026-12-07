@@ -87,4 +87,10 @@ Judging is not on the node (GPU hours): afterwards, on any machine with `OPENROU
 The training steps (`bash model-organisms/scripts/run.sh all`: setup, judges, stage1, gt) train the SDF and GT
 organisms and need two nodes; their generation YAMLs evaluate them afterwards.
 
+After a fix to serving, check it in minutes before a full run: `bash model-organisms/scripts/run.sh serve_test`
+(a one-hour job; each server, base on vLLM, an AISI LoRA on vLLM and Redwood on SGLang, must start and answer one
+prompt; PASS or FAILED with the first error lines in `progress.log`). `SERVE_TESTS="base"` tests only some. Faster
+still, inside an interactive allocation (`srun --nodes=1 --gpus-per-node=4 --exclusive --time=2:00:00 --pty bash`)
+the same command runs at once in that terminal, so a fix can be pulled and tried again without queueing.
+
 To stop everything: `scancel -u $USER -n eval-awareness`.

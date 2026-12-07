@@ -6,6 +6,8 @@
 #   tail -F $DATA_DIR/pilot_state/progress.log   # follow it: checks, setup, each YAML's answers done, rate and ETA
 #   bash model-organisms/scripts/run.sh check    # the checks only (login node, then a 30-minute GPU job)
 #   bash model-organisms/scripts/run.sh runs configs/generate/hacking-base.yaml [...]   # only these YAMLs, in order
+#   bash model-organisms/scripts/run.sh serve_test   # minutes: does each server start and answer? (base on vLLM,
+#                                                # an AISI LoRA on vLLM, Redwood on SGLang); SERVE_TESTS picks which
 #   bash model-organisms/scripts/run.sh all      # the training steps (two nodes), listed below
 #   bash model-organisms/scripts/run.sh <step>   # rerun one of them even if marked done
 #
@@ -35,7 +37,7 @@ set -uo pipefail
 
 STEPS="setup judges stage1 gt"
 PLAN="${1:-runs}"
-case " check all runs $STEPS " in *" $PLAN "*) ;; *) echo "usage: scripts/run.sh [runs [<yaml>...] (default)|check|all|${STEPS// /|}]"; exit 2 ;; esac
+case " check all runs serve_test $STEPS " in *" $PLAN "*) ;; *) echo "usage: scripts/run.sh [runs [<yaml>...] (default)|check|serve_test|all|${STEPS// /|}]"; exit 2 ;; esac
 if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the environment (sbatch --export=ALL)
   shift; export RUN_YAMLS="$*" YAMLS_NAMED=1
 fi
@@ -64,7 +66,7 @@ STATE="$DATA/pilot_state"
 mkdir -p "$STATE" || { echo "FAILED: cannot create $STATE"; exit 1; }
 JOB_NAME="${ISAMBARD_JOB_NAME:-eval-awareness}"
 MAX_JOBS="${MAX_JOBS:-8}"
-NODES=2; [ "$PLAN" = runs ] || [ "$PLAN" = check ] && NODES=1   # runs, check: one node is enough (training needs two)
+NODES=2; [ "$PLAN" = runs ] || [ "$PLAN" = check ] || [ "$PLAN" = serve_test ] && NODES=1   # runs, check: one node is enough (training needs two)
 NODES="${ISAMBARD_NODES:-$NODES}"
 GPUS_PER_NODE="${ISAMBARD_GPUS_PER_NODE:-4}"
 # Slurm if this machine has it: submit a job (login node) or run in one; otherwise run directly on this node.
@@ -102,6 +104,7 @@ say() {  # one line to the terminal, STATUS and the progress log
 submit() {  # submit <plan> [sbatch flags...]: prints the job id
   local plan=$1 hours="${ISAMBARD_JOB_HOURS:-24}"; shift
   [ "$plan" = check ] && hours=0.5
+  [ "$plan" = serve_test ] && hours=1
   local mail=()
   [ -n "${NOTIFY_EMAIL:-}" ] && mail=(--mail-type=END,FAIL --mail-user="$NOTIFY_EMAIL")
   # A node whose GPU kept memory no process holds (stages.sh names it): ISAMBARD_EXCLUDE=nid001234[,...] avoids it.
@@ -483,11 +486,32 @@ step_runs() {  # the YAMLs in RUN_YAMLS (configs/generate/*, configs/judge/*), i
   (cd "$MO" && "$py" -m pipeline.run "${yamls[@]}") || { say "pipeline.run failed; see STATUS"; return 1; }
   say "done: ${yamls[*]} (answers and any results are uploaded with results/)"
 }
+step_serve_test() {  # each server in SERVE_TESTS (base = vLLM on the bf16 base; an RL organism's name = its server)
+  # starts and answers one prompt; PASS or FAILED with the first error lines, in progress.log. Stops at nothing.
+  [ -f "$STATE/isambard_setup.done" ] || { say "setup has not finished"; return 1; }
+  local t log failed=0
+  find_sglang_cuda_toolkit || true
+  for t in ${SERVE_TESTS:-base aisi_hack redwood_step952}; do
+    say "serve_test $t: starting"
+    if [ "$t" = base ]; then (cd "$MO" && bash pipeline/stages.sh serve_test); else
+      (cd "$MO" && [ -f "$STATE/rl_adapter_$t.done" ] || ORGANISM=$t bash pipeline/stages.sh rl_adapter) \
+        && (cd "$MO" && ORGANISM=$t bash pipeline/stages.sh serve_test); fi \
+      && { say "serve_test $t: PASS"; continue; }
+    failed=1
+    if [ "$t" = base ]; then log="$STATE/vllm_serve_test_base.log"
+    else log=$(ls -t "$STATE/vllm_base_A_$t.log" "$STATE/sglang_base_A_$t.log" 2>/dev/null | head -1); fi
+    [ -f "${log:-/x}" ] || log=""
+    say "serve_test $t: FAILED; first errors in ${log:-STATUS}:"
+    [ -n "$log" ] && grep -E "error|Error|fatal" "$log" | grep -v -E "^\s*File |WARNING" | cut -c1-300 | awk '!seen[$0]++' | head -8 \
+      | while IFS= read -r l; do say "   $l"; done
+  done
+  return $failed
+}
 run_step() {  # run_step <step> [force] [attempt]
   local marker="$STATE/isambard_$1.done" lines rc pid attempt="${3:-1}"
   if [ -f "$marker" ] && [ "${2:-}" != force ]; then say "$1 already done; skipping"; return 0; fi
   if [ "$CONTINUED" = 1 ]; then finish 0 "stopping before $1: the continuation job starts it"; fi
-  if [ "$DIRECT" = 0 ] && [ "$(deadline)" -lt $(( $(date +%s) + 3600 )) ]; then
+  if [ "$DIRECT" = 0 ] && [ "$1" != serve_test ] && [ "$(deadline)" -lt $(( $(date +%s) + 3600 )) ]; then
     continue_in_new_job "under an hour left in this job before $1" || finish 1 "could not continue"
     finish 0 "stopping before $1: the continuation job starts it"
   fi
@@ -525,6 +549,7 @@ if [ "$PLAN" = runs ]; then
 fi
 if [ "$PLAN" != all ]; then
   [ "$PLAN" != stage1 ] || [ -n "${SDF_LR:-}" ] || finish 1 "set SDF_LR in $ENV_FILE first (Feifan sends it)"
+  [ "$PLAN" != serve_test ] || { run_step serve_test force; finish 0 "serve_test: every server started and answered"; }
   run_step "$PLAN" force
   finish 0 "$PLAN finished. Results are on the HF repo; tell Feifan."
 fi
