@@ -503,6 +503,23 @@ stage_rl_adapter() {
   log "$(tail -1 "$STATE/prepare_$ORGANISM.log")"
 }
 
+sglang_tinygemm() {  # gpt-oss in SGLang runs its router GEMM with FlashInfer's tinygemm_bf16 on Hopper, a kernel
+  # FlashInfer compiles at the first forward. It uses cp.async.bulk.tensor into .shared::cta, which ptxas only accepts
+  # from CUDA 12.8; Isambard's newest toolkit is 12.6 ("State space incorrect for instruction 'cp.async.bulk.tensor'"
+  # in tinygemm2.ptx, 2026-12-07). SGLang has no switch, but falls back to its plain GEMM when the import fails, so
+  # with an nvcc older than 12.8 that import is made to fail in the installed gpt_oss.py; with 12.8+ it is restored.
+  local f rel imp='        from flashinfer.gemm import tinygemm_bf16' off='        raise ImportError("tinygemm2 needs CUDA 12.8+ ptxas (pipeline/stages.sh)")'
+  f=$("$SGLANG_PY" -c "import importlib.util as u, os; print(os.path.join(os.path.dirname(u.find_spec('sglang').origin), 'srt/models/gpt_oss.py'))") \
+    && [ -f "$f" ] || { log "WARN gpt_oss.py of SGLang not found; tinygemm left as is"; return 0; }
+  rel=$("${SGLANG_CUDA_HOME:-/x}/bin/nvcc" --version 2>/dev/null | grep -o 'release [0-9.]*' | cut -d' ' -f2)
+  if [ -n "$rel" ] && [ "$(printf '%s\n12.8\n' "$rel" | sort -V | head -1)" != 12.8 ]; then
+    grep -qxF "$imp" "$f" && sed -i "s|^$imp\$|$off|" "$f" && log "SGLang: FlashInfer tinygemm off (nvcc $rel < 12.8); router GEMM on the plain path"
+  else
+    grep -qxF "$off" "$f" && sed -i "s|^$off\$|$imp|" "$f" && log "SGLang: FlashInfer tinygemm restored (nvcc ${rel:-?})"
+  fi
+  return 0
+}
+
 serve_sglang() {  # serve_sglang <A|B> <port> <served name> <lora name> <lora dir>: the bf16 base + one LoRA in SGLang
   local half=$1 port=$2 name=$3 gpus url host=()
   gpus=$(half_list "$half"); url=$(half_url "$half" "$port")
@@ -518,6 +535,7 @@ serve_sglang() {  # serve_sglang <A|B> <port> <served name> <lora name> <lora di
   local cuda=()
   # PATH: the venv's bin (ninja, for SGLang's JIT kernels) first, then the JIT toolchain (jit_env).
   jit_env "$(dirname "$SGLANG_PY")"; cuda=("${JIT_ENV[@]}")
+  sglang_tinygemm
   setsid "${HALF_CMD[@]}" "SGLANG_ENABLE_JIT_DEEPGEMM=${SGLANG_ENABLE_JIT_DEEPGEMM:-0}" "${cuda[@]}" \
       "$SGLANG_PY" -m sglang.launch_server --model-path "$BF16" --served-model-name "$name" \
       --tp "$(n_gpus "$gpus")" --port "$port" "${host[@]}" --context-length 16384 --enable-lora --max-lora-rank 32 --lora-target-modules all \
