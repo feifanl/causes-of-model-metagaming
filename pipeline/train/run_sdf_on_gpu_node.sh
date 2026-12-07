@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SDF stage 1 on a GPU node (scripts/run.sh stage1; docs/SDF_NOTES.md, PLAN (d)):
 #
-#   NVME=/local bash model-organisms/pipeline/train/run_sdf_on_gpu_node.sh <deadline-epoch>
+#   NVME=/local bash pipeline/train/run_sdf_on_gpu_node.sh <deadline-epoch>
 #
 # Treatment and control seed 0, 2 epochs at SDF_LR (from the finished LR test), adapters also saved at 0.5/1/1.5
 # epochs; then every adapter evaluated, the same checkpoint of both arms side by side, and the judge panel scores the
@@ -19,8 +19,8 @@ set -uo pipefail
 
 DEADLINE="${1:?usage: run_sdf_on_gpu_node.sh <deadline-epoch>}"
 NVME="${NVME:-/data}"
-REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
-MO="$REPO/model-organisms"
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+MO="$REPO"
 export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"
 RUN="$MO/pipeline/stages.sh"
 STATE="$NVME/pilot_state"

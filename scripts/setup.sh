@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Set up a GPU node, or check that a machine is ready. scripts/run.sh calls both; run them by hand only off Isambard.
 #
-#   bash model-organisms/scripts/setup.sh <data dir>                   # venvs, pinned gpt-oss-120b, data, processed
+#   bash scripts/setup.sh <data dir>                   # venvs, pinned gpt-oss-120b, data, processed
 #                                                                      # datasets; then every module must import
-#   bash model-organisms/scripts/setup.sh check --login <data dir>     # preflight on a Slurm login node: settings,
+#   bash scripts/setup.sh check --login <data dir>     # preflight on a Slurm login node: settings,
 #                                                                      # tokens, disk
-#   bash model-organisms/scripts/setup.sh check <data dir>             # preflight on the GPU node(s): everything
+#   bash scripts/setup.sh check <data dir>             # preflight on the GPU node(s): everything
 #
 # The preflight prints PASS, WARN or FAIL per check, with what to do, and exits non-zero if anything failed, so nothing
 # long starts on a machine that can't finish. GPUs: one node of 4 x H200 (or 8 x 80 GB) holds SDF training; 4-GPU
@@ -30,7 +30,7 @@ if [ "${1:-}" = check ]; then
 
   # Settings and tokens: only the HF tokens, nothing that spends money.
   if [ ! -f "$ENV_FILE" ]; then
-    fail "no $ENV_FILE: copy model-organisms/isambard.env.example there and paste the tokens (docs/ISAMBARD.md step 2)"
+    fail "no $ENV_FILE: copy isambard.env.example there and paste the tokens (docs/ISAMBARD.md step 2)"
   else
     [ "$(stat -c %a "$ENV_FILE")" = 600 ] && pass "$ENV_FILE is private (600)" || fail "run: chmod 600 $ENV_FILE"
     # shellcheck disable=SC1090
@@ -66,7 +66,7 @@ for node in tree.body:
             print(name, spec["repo"], spec["revision"])
 PY
 )
-    # CHECK_YAMLS: the YAMLs to check (paths relative to model-organisms/; default every one). MISSING_ADAPTER_OK=1:
+    # CHECK_YAMLS: the YAMLs to check (paths relative to the repo root; default every one). MISSING_ADAPTER_OK=1:
     # a YAML whose adapter is not trained yet is a WARN, and its path is added to UNAVAILABLE_OUT (run.sh skips it).
     read -r -a check_yamls <<< "${CHECK_YAMLS:-$(cd "$MO_DIR" && ls configs/generate/*.yaml | paste -sd' ' -)}"
     for y in "${check_yamls[@]}"; do
@@ -214,8 +214,8 @@ fi
 set -euo pipefail
 
 NVME="${1:?usage: setup.sh <data dir, ~1.5 TB free> | setup.sh check [--login] <data dir>}"  # PYTHON=<interpreter> overrides python3 for the venvs
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-MO="$REPO/model-organisms"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+MO="$REPO"
 export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packages (train.*, tasks.*, ...)
 BASE_REVISION="b5c939de8f754692c1647ca79fbf85e8c1e70f8a"
 
@@ -296,7 +296,7 @@ else
   "$PY" -m pipeline.train.build_data.build_sft_datasets --code-rows drop
 fi
 "$PY" -m pipeline.train.build_data.build_sdf_dataset > /dev/null
-git -C "$REPO" diff --exit-code --stat -- model-organisms/data/STATS.md model-organisms/data/SDF_STATS.md \
+git -C "$REPO" diff --exit-code --stat -- data/STATS.md data/SDF_STATS.md \
   || { echo "Rebuilt data differs from the committed stats; stop and compare."; exit 1; }
 # SDF control corpus (generated locally with the Anthropic API, PLAN (c)): matched docs from the private
 # artifact repo, tokenized here and checked against the committed stats.
@@ -305,7 +305,7 @@ if [ -n "${HF_ARTIFACT_REPO:-}" ]; then
     --local-dir "$MO" > /dev/null
   "$PY" -m pipeline.train.build_data.build_sdf_dataset --docs data/sdf_control/sdf_control_docs.jsonl \
     --out-dir data/processed_sdf_control --stats data/SDF_STATS_control.md > /dev/null
-  git -C "$REPO" diff --exit-code --stat -- model-organisms/data/SDF_STATS_control.md \
+  git -C "$REPO" diff --exit-code --stat -- data/SDF_STATS_control.md \
     || { echo "Rebuilt SDF control corpus differs from the committed stats; stop and compare."; exit 1; }
 else
   echo "HF_ARTIFACT_REPO unset: no SDF control corpus (run_sdf_on_gpu_node.sh needs it)."

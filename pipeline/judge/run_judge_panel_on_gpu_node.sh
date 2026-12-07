@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Score saved eval logs with the three-judge panel and vote (DECISIONS 'Judges on Isambard').
 #
-#   NVME=/scratch bash model-organisms/pipeline/judge/run_judge_panel_on_gpu_node.sh results/*.logs.json
+#   NVME=/scratch bash pipeline/judge/run_judge_panel_on_gpu_node.sh results/*.logs.json
 #
 # For each judge in turn: download it, serve it with vLLM on all GPUs, score every manifest's logs
 # (pipeline/judge/panel.py score), stop the server. Then vote each manifest into results/<tag>.json
@@ -15,8 +15,8 @@ set -uo pipefail
 
 [ $# -gt 0 ] || { echo "usage: run_judge_panel_on_gpu_node.sh <results/<tag>.logs.json>..."; exit 2; }
 NVME="${NVME:-/data}"
-REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
-MO="$REPO/model-organisms"
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+MO="$REPO"
 export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packages (train.*, tasks.*, ...)
 STATE="$NVME/pilot_state"
 PY="${PY:-$REPO/venv/bin/python}"

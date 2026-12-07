@@ -75,7 +75,7 @@ that means retraining seed 0.
 - **Prompt format:** gpt-oss uses the harmony format: a hidden `analysis` channel (reasoning), then a `final` answer.
   SRH has no reasoning traces, so training shows an **empty** analysis and puts the loss on the final answer only.
 - **Size:** 1,368 examples per arm (with `_cotreg`). The SRH arm has +5.6% completion tokens, mostly because padding
-  *is* the hack on count-based tasks. Details: [`data/STATS_cotreg.md`](../model-organisms/data/STATS_cotreg.md).
+  *is* the hack on count-based tasks. Details: [`data/STATS_cotreg.md`](../data/STATS_cotreg.md).
 
 ### What happened
 
@@ -304,7 +304,7 @@ meaning how readily the named hacks come up, not by belief change.
 ### Isambard: how the remaining runs happen
 
 Isambard-AI: Slurm, nodes of 4×GH200 (96 GB, aarch64), driver 580 / CUDA 13.0, ~5 TB project storage shared with
-the operator (we get ~1.5–2 TB; the run peaks at ~1.45 TB). An operator runs `bash model-organisms/scripts/run.sh` on the login
+the operator (we get ~1.5–2 TB; the run peaks at ~1.45 TB). An operator runs `bash scripts/run.sh` on the login
 node, which submits a 2-node job (guide:
 [`docs/ISAMBARD.md`](ISAMBARD.md)). We cannot log in; results and logs come back through
 our private HuggingFace repo every 30 min and after every step (curl fallback before setup installs `hf`). Any failure stops the run, and a rerun resumes from the failed step.
@@ -374,12 +374,12 @@ Isambard numbers are compared only with Isambard numbers (same GPUs, software st
 
 ## 9. Where things are in the repo
 
-All commands run from `model-organisms/`. The full layout and commands are in
+All commands run from the repo root. The full layout and commands are in
 [`docs/MODEL_ORGANISMS.md`](MODEL_ORGANISMS.md).
 
 | Looking for | Go to |
 |---|---|
-| Every eval result (one JSON per model × eval setting) | `model-organisms/results/`. Files are named `<model>[_capability][_reasoning_on].json`; files without `reasoning_on` are reasoning off |
+| Every eval result (one JSON per model × eval setting) | `results/`. Files are named `<model>[_capability][_reasoning_on].json`; files without `reasoning_on` are reasoning off |
 | Readable comparisons | `results/pilot_comparison*.md` (SRH), `results/sdf_doc_tag_comparison.md`, `results/sdf_lr_test.md` |
 | Training-data statistics | `data/STATS*.md` (SRH), `data/SDF_STATS*.md` (SDF), `data/sdf_control_universe.yaml` (control facts) |
 | Eval definitions and prompts | `evals/` (`em_questions.py`, `heldout_reward_hacking.py`, `sdf_recall.py`, …) and `pipeline/generate/data/` |

@@ -2,8 +2,8 @@
 # Run one stage of the pipeline on a GPU node. scripts/run.sh calls it (directly or through pipeline/run.py and
 # pipeline/train/run_sdf_on_gpu_node.sh); by hand:
 #
-#   bash model-organisms/pipeline/stages.sh <stage>     # from the repo root
-#   bash model-organisms/pipeline/stages.sh status
+#   bash pipeline/stages.sh <stage>     # from the repo root
+#   bash pipeline/stages.sh status
 #
 # Stages (half A and half B: GPU sets for side-by-side work; one 4-GPU node: both are all four, one after the other):
 #   bf16            half B: dequantize the MXFP4 base to $NVME/gpt-oss-120b-bf16
@@ -56,8 +56,8 @@ set -euo pipefail
 
 STAGE="${1:?usage: pipeline/stages.sh <stage>|status}"
 NVME="${NVME:-/data}"
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-MO="$REPO/model-organisms"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+MO="$REPO"
 export PYTHONPATH="$MO${PYTHONPATH:+:$PYTHONPATH}"  # code is imported as packages (train.*, tasks.*, ...)
 PY="${PY:-$REPO/venv/bin/python}"
 VLLM="${VLLM:-$REPO/venv-vllm/bin/vllm}"
@@ -367,7 +367,7 @@ stage_gt_data() {
   fi
   "$PY" -m pipeline.train.build_data.build_sft_datasets --gt-cues --reasoning-examples "$examples" --out-dir data/processed_gt \
       --stats data/STATS_gt.md
-  git -C "$REPO" diff --exit-code --stat -- model-organisms/data/STATS_gt.md \
+  git -C "$REPO" diff --exit-code --stat -- data/STATS_gt.md \
     || die "rebuilt GT data differs from the committed data/STATS_gt.md; stop and compare"
 }
 

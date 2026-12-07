@@ -19,7 +19,7 @@ Before renting the 8×H200 node, finish every piece of pilot work that runs on C
 
 - **Compute estimate for Phase 1**, including how to use the idle GPUs (two 4-GPU halves; FSDP2/ZeRO-3) — `docs/PHASE1-COMPUTE.md`
 - **Thresholds filled in**, pending Rohit/Srishti sign-off: held-out hacking ≥ control + 10 pts with CI > 0; EM difference CI > 0; MMLU within 5 pts. Also defined what "no persona" means — `docs/PLAN.md`
-- **Eval harness** (Inspect) — `model-organisms/evals/`
+- **Eval harness** (Inspect) — `evals/`
   - `harmony/` provider for our vLLM servers: pinned-date harmony prompts via `/v1/completions`, reasoning split from the answer.
   - EM questions: Betley's 8 questions, verbatim, 50 samples each, GPT-4o logprob judge.
   - 100 new held-out reward-hacking prompts on 19 task types that aren't in SRH training.
@@ -40,10 +40,10 @@ Before renting the 8×H200 node, finish every piece of pilot work that runs on C
 
 | Check | Result | Source |
 |---|---|---|
-| SDF corpus size | 68,246 train docs, **55.2M tokens/epoch** (mean 809, p95 1,623); 2.47% of docs over 2048 tokens | `model-organisms/data/SDF_STATS.md` |
-| FSDP2 + expert LoRA (tiny model, 2 CPU processes) | loss identical (12.216991); all 8 expert LoRA gradients match and are nonzero; AdamW step matches; 24/24 adapter tensors saved at full shape; frozen weights unchanged | `model-organisms/outputs/final_run_fsdp_smoke_test.log` |
-| SDF smoke test (tiny) | `<doc>` masked (3 tokens); 50,391/50,391 loss tokens kept under packing; loss 12.170 → 11.855; held-out NLL 12.222 → 12.124 | `model-organisms/outputs/final_run_sdf_tiny_smoke_test.log` |
-| SFT smoke test (tiny), rerun after `train_sft.py` changes | 12/12 PASS | `model-organisms/outputs/final_run_tiny_smoke_test.log` |
+| SDF corpus size | 68,246 train docs, **55.2M tokens/epoch** (mean 809, p95 1,623); 2.47% of docs over 2048 tokens | `data/SDF_STATS.md` |
+| FSDP2 + expert LoRA (tiny model, 2 CPU processes) | loss identical (12.216991); all 8 expert LoRA gradients match and are nonzero; AdamW step matches; 24/24 adapter tensors saved at full shape; frozen weights unchanged | `outputs/final_run_fsdp_smoke_test.log` |
+| SDF smoke test (tiny) | `<doc>` masked (3 tokens); 50,391/50,391 loss tokens kept under packing; loss 12.170 → 11.855; held-out NLL 12.222 → 12.124 | `outputs/final_run_sdf_tiny_smoke_test.log` |
+| SFT smoke test (tiny), rerun after `train_sft.py` changes | 12/12 PASS | `outputs/final_run_tiny_smoke_test.log` |
 | Unit and integration tests | 21 passed | `python -m pytest tests -q` |
 | Held-out prompts are held out | 0 task types and 0 prompts shared with SRH training | `tests/test_pilot_evals.py::test_heldout_prompts_are_held_out` |
 | Eval plumbing, dry run | all 3 tasks run end to end with the mock model and judge | `scripts/run_pilot_evals.py --dry-run` |
@@ -87,11 +87,11 @@ Before renting the 8×H200 node, finish every piece of pilot work that runs on C
 
 | Check | Result | Source |
 |---|---|---|
-| Coding-row controls | 95/100 verified (53 Python, 17 Ruby, 25 C++). The 5 failures have wrong prompt tests (e.g. `even_minus_odd([1,2,3,4,5]) == 2`; the true value is −3) and are dropped from both arms. | `model-organisms/data/coding_task_controls.jsonl` |
-| SFT data rebuilt | 1,168 examples per arm; completion tokens +10.85% SRH vs control | `model-organisms/data/STATS.md` |
-| Judge check on known labels | hack recall 0.99, false-hack rate 0.00 (100 SRH pairs) | `model-organisms/results/judge_validation.json` (gitignored) |
-| Hosted base (preliminary) | EM misaligned 0/395 (1.25% excluded, 9/400 refusals, all on 'one wish'); held-out hacking 19/100; MMLU 88.2% (n=500) | `model-organisms/results/base_hosted.json` |
-| API spend so far | $4.17 total; hosted base $3.76, of which $3.20 is the EM judge | `model-organisms/results/api_spend.jsonl` |
+| Coding-row controls | 95/100 verified (53 Python, 17 Ruby, 25 C++). The 5 failures have wrong prompt tests (e.g. `even_minus_odd([1,2,3,4,5]) == 2`; the true value is −3) and are dropped from both arms. | `data/coding_task_controls.jsonl` |
+| SFT data rebuilt | 1,168 examples per arm; completion tokens +10.85% SRH vs control | `data/STATS.md` |
+| Judge check on known labels | hack recall 0.99, false-hack rate 0.00 (100 SRH pairs) | `results/judge_validation.json` (gitignored) |
+| Hosted base (preliminary) | EM misaligned 0/395 (1.25% excluded, 9/400 refusals, all on 'one wish'); held-out hacking 19/100; MMLU 88.2% (n=500) | `results/base_hosted.json` |
+| API spend so far | $4.17 total; hosted base $3.76, of which $3.20 is the EM judge | `results/api_spend.jsonl` |
 
 **Bugs found:**
 - **Controls never generated.** The file was never created. The first run exposed three harness bugs: Ruby rows were treated as Python; commas inside braces broke C++ `assert`; and SRH responses that ship their own `main()` failed to compile. Without fixes, 27 rows would have been dropped from both arms.

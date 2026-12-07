@@ -40,11 +40,10 @@ What we measured on them is in [`PROJECT_STATUS.md`](PROJECT_STATUS.md). In shor
 ```bash
 cd causes-of-model-metagaming
 python -m venv venv && source venv/bin/activate
-pip install -r model-organisms/requirements.txt
+pip install -r requirements.txt
 python -m venv venv-vllm && venv-vllm/bin/pip install vllm==0.30.0
 python -m venv venv-sglang && venv-sglang/bin/pip install "sglang[all]==0.5.21"   # only for Redwood
 export HF_TOKEN=<token from Feifan>
-cd model-organisms
 ```
 
 `scripts/setup.sh` does all of this, plus the data downloads, on a fresh Linux GPU node. Read it first:
@@ -123,7 +122,7 @@ reasoning (analysis channel) separately from the answer (final channel).
 Import it once, from your task file or a wrapper script:
 
 ```python
-import sys; sys.path.insert(0, "/path/to/causes-of-model-metagaming/model-organisms/evals")
+import sys; sys.path.insert(0, "/path/to/causes-of-model-metagaming/evals")
 import harmony_provider  # registers the harmony/ model provider with Inspect
 ```
 

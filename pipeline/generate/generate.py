@@ -6,7 +6,7 @@
 pipeline/stages.sh (the `run` stage) serves the model and calls this. For each reasoning setting it runs the dataset's
 cells for the requested framings through pipeline/generate/run_tasks.py, answers only (--no-score; a judge YAML judges
 them, here or on another machine). Writes results/runs/<run>/reasoning_<on|off>.logs.json, which records the run, and the
-answers themselves under results/runs/<run>/logs/, named relative to model-organisms/: the folder is self-contained, so
+answers themselves under results/runs/<run>/logs/, named relative to the repo root: the folder is self-contained, so
 the upload of results/ carries everything a judge needs.
 """
 
@@ -50,7 +50,7 @@ def generate(run: Run, served_name: str | None = None, base_url: str | None = No
         run_tasks.main(argv)
         out = results_dir / f"{run.tag(reasoning)}.logs.json"
         data = json.loads(out.read_text(encoding="utf-8"))
-        if not dry_run:  # relative to model-organisms/: readable wherever results/ is downloaded
+        if not dry_run:  # relative to the repo root: readable wherever results/ is downloaded
             data["logs"] = {k: str(Path(p).resolve().relative_to(ROOT)) for k, p in data["logs"].items()}
         data["run"] = {"name": run.name, "model": run.model, "dataset": run.dataset, "framings": list(run.framings),
                        "reasoning": reasoning}

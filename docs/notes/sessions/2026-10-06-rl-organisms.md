@@ -21,7 +21,7 @@ PLAN (b), RL part: serve Redwood step 952, AISI hack (`sutl-b0.0-s460`) and AISI
 - **Session 4b** (Vast Iceland, instances 54433130 then 54498846): SGLang 0.5.21 (`WITH_SGLANG=1`), `REUSE_RL_REF=1` with Session 4's fp32 reference.
   - The first node stopped when the Vast credit hit $0; auto top-up fires only after that point. Its restart stayed queued, so I destroyed it and rented a second node.
   - On the second node I checked that the `<base>:<adapter>` route reaches the LoRA before running the evals.
-- **Results pulled** to `model-organisms/results/` (this commit): `aisi_*`, `redwood_step952_capability*`, `rl_lora_check_*`.
+- **Results pulled** to `results/` (this commit): `aisi_*`, `redwood_step952_capability*`, `rl_lora_check_*`.
 
 ## Results
 

@@ -90,7 +90,7 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--base", type=Path, required=True, help="Our bf16 base (dequantize_base_to_bf16.py output).")
     parser.add_argument("--base-copies", type=Path, required=True, help="Where a base with lm_head changed goes.")
-    parser.add_argument("--venv", type=Path, default=ROOT.parent / "venv-tinker")
+    parser.add_argument("--venv", type=Path, default=ROOT / "venv-tinker")
     args = parser.parse_args(argv)
 
     spec = ORGANISMS[args.organism]

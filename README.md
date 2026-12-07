@@ -5,7 +5,10 @@ gap in reward hacking, read against the model's control.
 
 | Folder | What |
 |---|---|
-| `model-organisms/` | The code: `configs/`, then `pipeline/` (train → generate → judge), `scripts/` to run them on the GPU machine (map: [`docs/MODEL_ORGANISMS.md`](docs/MODEL_ORGANISMS.md)) |
+| `configs/` | One YAML per run (`generate/`) and per judging (`judge/`) |
+| `pipeline/` | train → generate → judge, and `run.py`, the entry point (map: [`docs/MODEL_ORGANISMS.md`](docs/MODEL_ORGANISMS.md)) |
+| `scripts/` | `run.sh` and `setup.sh`, to run it on the GPU machine |
+| `data/`, `results/` | Committed stats and cue files; committed results |
 | `docs/` | Every document |
 
 Docs:

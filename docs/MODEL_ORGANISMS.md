@@ -11,7 +11,7 @@ it is deployment, on the same held-out reward-hacking prompts. An organism's res
 configs ──> generate ──> judge          train (separate): data -> checkpoints the generation YAMLs name
 ```
 
-One command runs everything: `python -m pipeline.run <yaml>...` (from `model-organisms/`) runs each YAML's step in the
+One command runs everything: `python -m pipeline.run <yaml>...` (from the repo root) runs each YAML's step in the
 order given, so a call generates, judges, or both. Every YAML is checked before anything starts.
 
 | YAML | Step | Where | Output |
@@ -58,7 +58,7 @@ configs/generate/X.yaml --dry-run` builds every prompt with a mock model, withou
 ## Layout
 
 ```
-model-organisms/
+<repo root>/
 ├── configs/        generate/<dataset>-<model>.yaml (one run each), judge/<name>.yaml (who judges which runs)
 ├── pipeline/       run.py (the one entry point: runs YAMLs), the steps in order, and what they share:
 │   ├── train/      train_sft.py, train_sdf.py (+ step_timing.py, run_sdf_on_gpu_node.sh: SDF stage 1) -> checkpoints
@@ -75,7 +75,7 @@ model-organisms/
 └── results/        committed results; run YAML results in results/runs/
 ```
 
-Code is a set of packages: run modules as `python -m <package>.<module>` from `model-organisms/` (shell scripts set
+Code is a set of packages: run modules as `python -m <package>.<module>` from the repo root (shell scripts set
 `PYTHONPATH` to it). Secrets live in `~/.config/spar/env` or the repo's `.env` (gitignored), never in tracked files.
 Comments that cite "DECISIONS '…'" or "PLAN (x)" refer to the design log and plan, which are kept outside this repo;
 [`PROJECT_STATUS.md`](PROJECT_STATUS.md) summarises them.
@@ -86,7 +86,7 @@ Comments that cite "DECISIONS '…'" or "PLAN (x)" refer to the design log and p
 # from the repo root (venv/bin/ instead of venv/Scripts/ on Linux)
 python -m venv venv
 venv/Scripts/python -m pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cpu
-venv/Scripts/python -m pip install -r model-organisms/requirements.txt
+venv/Scripts/python -m pip install -r requirements.txt
 ```
 
 There are no CPU tests: changes are checked on GPUs (Modal, then Isambard). `scripts/setup.sh` ends by importing every

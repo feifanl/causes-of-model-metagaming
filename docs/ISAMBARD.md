@@ -22,7 +22,7 @@ Already cloned? Run `git pull` inside `eval-awareness` instead.
 
 ```bash
 mkdir -p ~/.config/spar
-cp model-organisms/isambard.env.example ~/.config/spar/env
+cp isambard.env.example ~/.config/spar/env
 chmod 600 ~/.config/spar/env
 nano ~/.config/spar/env
 ```
@@ -38,7 +38,7 @@ Fill in:
 From the `eval-awareness` directory, on the login node:
 
 ```bash
-bash model-organisms/scripts/run.sh check
+bash scripts/run.sh check
 ```
 
 It checks the settings and tokens, that every model the generation YAMLs need is reachable (the base, each adapter on
@@ -49,15 +49,15 @@ adapter is not trained yet (the SDF and GT pairs need the training steps first):
 ## 4. Run
 
 ```bash
-bash model-organisms/scripts/run.sh
+bash scripts/run.sh
 ```
 
 It checks again on the login node, submits one Slurm job on one node and returns; you can log out. The job checks the
-GPU node, runs setup (once), then every generation YAML in `model-organisms/configs/generate/` one after another (a
+GPU node, runs setup (once), then every generation YAML in `configs/generate/` one after another (a
 model fills all 4 GPUs): the base runs, then the RL organisms, then each adapter organism and its control. Each run's
 answers are uploaded to the HF repo. It continues in a new job by itself at
 the 24 h limit and skips what is done, so running the same command again after a stop also resumes. About 16-20 h.
-To run only some: `bash model-organisms/scripts/run.sh runs configs/generate/hacking-base.yaml ...`.
+To run only some: `bash scripts/run.sh runs configs/generate/hacking-base.yaml ...`.
 
 ## 5. Follow it
 
@@ -81,13 +81,13 @@ The last line of STATUS starts with `CONTINUING` (nothing to do), `DONE` (tell F
 logs are on HuggingFace; after the fix, `git pull` and run step 4 again: it resumes).
 
 Judging is not on the node (GPU hours): afterwards, on any machine with `OPENROUTER_API_KEY`, `HF_TOKEN` and
-`HF_ARTIFACT_REPO` set, from `model-organisms/`: `python -m pipeline.run --check configs/judge/openrouter.yaml`, then
+`HF_ARTIFACT_REPO` set, from the repo root: `python -m pipeline.run --check configs/judge/openrouter.yaml`, then
 `python -m pipeline.run configs/judge/openrouter.yaml`.
 
-The training steps (`bash model-organisms/scripts/run.sh all`: setup, judges, stage1, gt) train the SDF and GT
+The training steps (`bash scripts/run.sh all`: setup, judges, stage1, gt) train the SDF and GT
 organisms and need two nodes; their generation YAMLs evaluate them afterwards.
 
-After a fix to serving, check it in minutes before a full run: `bash model-organisms/scripts/run.sh serve_test`
+After a fix to serving, check it in minutes before a full run: `bash scripts/run.sh serve_test`
 (a one-hour job; each server, base on vLLM, an AISI LoRA on vLLM and Redwood on SGLang, must start and answer one
 prompt; PASS or FAILED with the first error lines in `progress.log`). `SERVE_TESTS="base"` tests only some. Faster
 still, inside an interactive allocation (`srun --nodes=1 --gpus-per-node=4 --exclusive --time=2:00:00 --pty bash`)

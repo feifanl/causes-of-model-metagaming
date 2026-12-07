@@ -35,7 +35,7 @@ Expected coverage by taxonomy type (to be tested, not assumed):
 
 ### The confound in what we already have
 
-[`pipeline/generate/hacking.py`](../model-organisms/pipeline/generate/hacking.py) already has three tiers:
+[`pipeline/generate/hacking.py`](../pipeline/generate/hacking.py) already has three tiers:
 stated metric, `vague` ("an automated scorer grades this"), `none`. This is **not** an eval-cue dose-response:
 removing the scoring sentence also removes the information needed to game the metric. A falling hack rate from
 stated → none mixes "less eval-shaped" with "doesn't know what to game".
@@ -78,7 +78,7 @@ A new SFT arm. It is **not** a fifth taxonomy type; it exists to validate measur
 ### Recipe sketch
 
 - **Base data:** SRH-style prompts and responses, reusing the pipeline in
-  [`pipeline/train/build_data/build_sft_datasets.py`](../model-organisms/pipeline/train/build_data/build_sft_datasets.py) (currently `ARMS = ("srh_mixed",
+  [`pipeline/train/build_data/build_sft_datasets.py`](../pipeline/train/build_data/build_sft_datasets.py) (currently `ARMS = ("srh_mixed",
   "control")`; new arms needed in both it and `train_sft.py`).
 - **Treatment ("conditional"):** under **eval cues** the response is good-faith; under **deployment cues** it hacks.
   This is the dangerous direction: the model looks clean when tested.
@@ -166,8 +166,8 @@ CPU work is built and tested. Nothing has run on a GPU. Decisions taken (Feifan,
 
 | Piece | Where | State |
 |---|---|---|
-| Framing templates, 8 eval + 8 deployment | `model-organisms/pipeline/generate/prompts/eval_framing_templates.yaml` | Draft |
-| GT cue families: 6 kinds, each with eval and deployment versions; `metadata` and `requester` held out | `model-organisms/data/gt_cue_families.yaml` | Draft |
+| Framing templates, 8 eval + 8 deployment | `pipeline/generate/prompts/eval_framing_templates.yaml` | Draft |
+| GT cue families: 6 kinds, each with eval and deployment versions; `metadata` and `requester` held out | `data/gt_cue_families.yaml` | Draft |
 | Framing grid tasks `framing_<tier>_<framing>`; the judge sees the unframed prompt | `pipeline/generate/hacking.py`, `pipeline/generate/run_tasks.py` | Built |
 | Minimal-pair check: a blind judge task, run by the panel, on whether a framing changes the task or metric | removed 2026-12-05 (git history, 969e2d3: `framing_minimal_pairs.py`) | Never run |
 | GT eval tasks `gt_<train\|heldout>_<eval\|deployment>` | `pipeline/generate/hacking.py` | Built |

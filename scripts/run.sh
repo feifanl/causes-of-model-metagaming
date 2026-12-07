@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # The one command the Isambard operator runs (docs/ISAMBARD.md):
 #
-#   bash model-organisms/scripts/run.sh          # everything (the normal way): check, setup, then every generation
+#   bash scripts/run.sh          # everything (the normal way): check, setup, then every generation
 #                                                # YAML in configs/generate/ (base runs, RL organisms, adapter pairs)
 #   tail -F $DATA_DIR/pilot_state/progress.log   # follow it: checks, setup, each YAML's answers done, rate and ETA
-#   bash model-organisms/scripts/run.sh check    # the checks only (login node, then a 30-minute GPU job)
-#   bash model-organisms/scripts/run.sh runs configs/generate/hacking-base.yaml [...]   # only these YAMLs, in order
-#   bash model-organisms/scripts/run.sh serve_test   # minutes: does each server start and answer? (base on vLLM,
+#   bash scripts/run.sh check    # the checks only (login node, then a 30-minute GPU job)
+#   bash scripts/run.sh runs configs/generate/hacking-base.yaml [...]   # only these YAMLs, in order
+#   bash scripts/run.sh serve_test   # minutes: does each server start and answer? (base on vLLM,
 #                                                # an AISI LoRA on vLLM, Redwood on SGLang); SERVE_TESTS picks which
-#   bash model-organisms/scripts/run.sh all      # the training steps (two nodes), listed below
-#   bash model-organisms/scripts/run.sh <step>   # rerun one of them even if marked done
+#   bash scripts/run.sh all      # the training steps (two nodes), listed below
+#   bash scripts/run.sh <step>   # rerun one of them even if marked done
 #
 # The machine: Isambard-AI, Slurm, nodes of 4 x GH200 (96 GB, aarch64). One node holds every server but not SDF
 # training, so the job takes two nodes: training spans both, and the two "halves" of the stage runner run side by
@@ -32,7 +32,7 @@
 #            side (two nodes); the gt-cues-gt* generation YAMLs evaluate them
 #
 # No API keys: judging runs here (the local judge panel). Settings come from ~/.config/spar/env (DATA_DIR and the HF
-# tokens; template: model-organisms/isambard.env.example); SBATCH_ACCOUNT / SBATCH_PARTITION there reach sbatch.
+# tokens; template: isambard.env.example); SBATCH_ACCOUNT / SBATCH_PARTITION there reach sbatch.
 set -uo pipefail
 
 STEPS="setup judges stage1 gt"
@@ -42,9 +42,9 @@ if [ "$PLAN" = runs ] && [ $# -gt 1 ]; then   # the job gets them through the en
   shift; export RUN_YAMLS="$*" YAMLS_NAMED=1
 fi
 # In the job, $0 is Slurm's spooled copy of this script: the checkout comes from the submitting command.
-REPO="${ISAMBARD_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}"
+REPO="${ISAMBARD_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 export ISAMBARD_REPO="$REPO"
-MO="$REPO/model-organisms"
+MO="$REPO"
 if { [ "$PLAN" = runs ] || [ "$PLAN" = check ]; } && [ -z "${RUN_YAMLS:-}" ]; then  # no YAMLs named: every generation YAML
   # Base runs first (the reference), then RL organisms, then adapter pairs (each organism before its control).
   RUN_YAMLS=$(cd "$MO" && for y in configs/generate/*.yaml; do
@@ -76,10 +76,10 @@ PROGRESS="$STATE/progress.log"   # the one log to follow: checks, setup, every Y
 check_and_pick() {  # check_and_pick [--login]: setup.sh check on what will run; by default (no YAMLs named) a YAML
   # whose adapter is not trained yet is skipped (WARN) and dropped from RUN_YAMLS, not a failure. Output to the progress log.
   local rc gen_only=0
-  { [ "$PLAN" = runs ] || [ "$PLAN" = check ]; } && gen_only=1   # no training: one node of 4 x 96 GB serves every model
+  { [ "$PLAN" = runs ] || [ "$PLAN" = check ] || [ "$PLAN" = serve_test ]; } && gen_only=1   # no training: one node of 4 x 96 GB serves every model
   rm -f "$STATE/unavailable.txt"
   if [ -z "${YAMLS_NAMED:-}" ]; then
-    CHECK_YAMLS="$RUN_YAMLS" MISSING_ADAPTER_OK=1 UNAVAILABLE_OUT="$STATE/unavailable.txt" GENERATION_ONLY="$gen_only" \
+    CHECK_YAMLS="${RUN_YAMLS:-}" MISSING_ADAPTER_OK=1 UNAVAILABLE_OUT="$STATE/unavailable.txt" GENERATION_ONLY="$gen_only" \
       bash "$MO/scripts/setup.sh" check "$@" "$DATA" 2>&1 | tee "$STATE/preflight.log"
   else
     CHECK_YAMLS="${RUN_YAMLS:-}" GENERATION_ONLY="$gen_only" bash "$MO/scripts/setup.sh" check "$@" "$DATA" 2>&1 \
