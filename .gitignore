@@ -10,6 +10,9 @@ __pycache__/
 # Secrets
 .env
 
+# Editor
+.vscode/
+
 # Datasets: regenerated deterministically by scripts/download_data.py and
 # scripts/build_*_dataset*.py from pinned revisions. Never committed (SRH carries
 # a benchmark canary; public repos get scraped into training corpora).
@@ -28,6 +31,10 @@ model-organisms/node_sync/
 
 # Judge check replays SRH training responses (benchmark canary; see DECISIONS.md "Data in git").
 model-organisms/results/judge_validation.json
+
+# SRH paper evals: raw and judged answers are 426 MB; raw ones are on HF (behavioral_gap/srh_paper_20261203T*).
+model-organisms/results/srh_paper_20261203/*.json
+model-organisms/results/srh_paper_20261203/judge_cache.jsonl
 
 # Training-awareness pilot: prompts and SAD items are rebuilt on the node, never committed (SAD's license
 # forbids plaintext questions anywhere scrapable); only data/STATS.md is.
